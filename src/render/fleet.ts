@@ -267,7 +267,7 @@ function carPatch(noise: Texture, livery: Texture, wheel: boolean, spec: CarSpec
         .replace('#include <roughnessmap_fragment>', 'float roughnessFactor = mix(vSurf.x, 0.92, gDirt);')
         .replace('#include <metalnessmap_fragment>', wheel ? 'float metalnessFactor = vSurf.z > 4.5 && vSurf.z < 5.5 ? 0.0 : vSurf.y * (1.0 - gDirt);' : 'float metalnessFactor = vSurf.y * (1.0 - gDirt);')
         .replace('#include <emissivemap_fragment>', /* glsl */`
-          ${wheel ? '' : `if (vSurf.z > 2.5 && vSurf.z < 3.5) totalEmissiveRadiance = vTint * mix(0.5, 26.0, vState.y);
+          ${wheel ? '' : `if (vSurf.z > 2.5 && vSurf.z < 3.5) totalEmissiveRadiance = vTint * mix(0.5, 9.0, vState.y);
           if (vSurf.z > 3.5 && vSurf.z < 4.5) totalEmissiveRadiance = vTint * 7.0;
           // Light that bounces around in the cabin and that no shadow map knows.
           if (vSurf.z > 1.5 && vSurf.z < 2.5) totalEmissiveRadiance = vTint * vState.w * (0.35 + 0.5 * clamp(vCarN.y, 0.0, 1.0));`}`)
@@ -449,6 +449,8 @@ export class Fleet {
   private readonly screen: Mesh;
   private readonly display = document.createElement('canvas');
   private readonly displayMap = new CanvasTexture(this.display);
+  /** Its number belongs to the picture, or the motion blur takes the dash for scenery. */
+  private readonly screenCar = { value: 0 };
   private shown = '';
   private displayAge = 1;
 
@@ -482,9 +484,9 @@ export class Fleet {
     this.displayMap.generateMipmaps = false;
     this.displayMap.minFilter = this.displayMap.magFilter;
     this.screen = new Mesh(new PlaneGeometry(0.2, 0.075).rotateX(-0.2).rotateY(Math.PI), new ShaderMaterial({
-      uniforms: { map: { value: this.displayMap } },
+      uniforms: { map: { value: this.displayMap }, car: this.screenCar },
       vertexShader: 'varying vec2 vUv; void main(){ vUv = uv; gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.0); }',
-      fragmentShader: 'uniform sampler2D map; varying vec2 vUv; void main(){ gl_FragColor = vec4(texture2D(map, vUv).rgb * 1.1, 0.0625); }',
+      fragmentShader: 'uniform sampler2D map; uniform float car; varying vec2 vUv; void main(){ gl_FragColor = vec4(texture2D(map, vUv).rgb * 1.1, (car + 1.0) / 16.0); }',
     }));
     this.screen.matrixAutoUpdate = false;
 
@@ -578,6 +580,7 @@ export class Fleet {
       this.sleeves.add(m2, car.index);
     }
     m2.makeTranslation(...car.spec.display).premultiply(car.root.matrixWorld);
+    this.screenCar.value = car.index;
     this.screen.matrixWorld.copy(m2);
     this.screen.matrix.copy(m2);
     // Real dashes refresh slowly too, and each picture is an upload to the graphics card.

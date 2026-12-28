@@ -18,10 +18,10 @@ export interface Spot { from: number; s: number; d: number; h: number; wide: num
 const SPOTS: Spot[] = [
   { from: 52, s: 152, d: 12.5, h: 1.5, wide: 10 },      // braking for T1
   { from: 142, s: 226, d: 18.5, h: 2.7, wide: 12 },     // out of T1
-  { from: 232, s: 322, d: -10.5, h: 0.9, wide: 10 },    // jump 1
+  { from: 258, s: 322, d: -10.5, h: 1.3, wide: 10 },    // jump 1
   { from: 332, s: 424, d: -18.5, h: 2.8, wide: 12 },    // T2
   { from: 446, s: 528, d: -24, h: 5.5, wide: 13 },      // the long T3 from its middle, over the tyre wall
-  { from: 584, s: 662, d: 10.5, h: 0.9, wide: 10 },     // jump 2
+  { from: 596, s: 662, d: 10.5, h: 1.3, wide: 10 },     // jump 2
   { from: 672, s: 776, d: -18.5, h: 2.8, wide: 12 },    // T4
   { from: 786, s: 858, d: -17, h: 3.4, wide: 15 },      // T5 and the joker lane
   { from: 926, s: 1028, d: 11, h: 1.2, wide: 10 },      // the fast straight

@@ -52,3 +52,6 @@ html, body { margin: 0; height: 100%; background: #0c1113; overflow: hidden; }
 .result div { display: flex; flex-wrap: wrap; gap: 10px; justify-content: center; } .result button { width: auto; min-width: 150px; }
 .result table { border-collapse: collapse; font-size: 16px; } .result th { text-align: left; font-size: 13px; opacity: .7; } .result th, .result td { padding: 7px 18px 7px 0; } .result th:first-child, .result td:first-child { padding-left: 12px; } .result tr.me { background: var(--ink); color: var(--deep); }
 .result table + div { margin-top: 18px; }
+/* The menu lies over a running race: only the pictures, no graphics. */
+#ui:has(.start:not([hidden])) :is(.tower, .lights) { display: none; }
+@media (max-width: 500px) { .lights { top: 270px; } }
