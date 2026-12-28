@@ -323,7 +323,7 @@ const BOARDS: [string, string, string, string][] = [
   ['#14303a', '#f3efe6', 'NORDHANG', '900 100px "Arial Black", Arial, sans-serif'],
   ['#f3efe6', '#d9480f', 'Lindöl', 'italic 900 118px Georgia, serif'],
   ['#d9480f', '#fff6ea', 'KORVA TYRES', '900 82px "Arial Black", Arial, sans-serif'],
-  ['#f2b705', '#17181a', 'BRISK COFFEE', '900 78px "Arial Black", Arial, sans-serif'],
+  ['#f2b705', '#17181a', 'HELMRA COFFEE', '900 78px "Arial Black", Arial, sans-serif'],
   ['#f3efe6', '#1d5c3a', 'waldtal.', '900 112px "Trebuchet MS", Arial, sans-serif'],
 ];
 

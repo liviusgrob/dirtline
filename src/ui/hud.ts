@@ -145,9 +145,19 @@ export class PauseMenu {
       a.href = c.url;
       a.target = '_blank';
       a.rel = 'noreferrer';
-      p.append(a, ` – ${c.author}, ${c.license}${c.changes ? `. ${c.changes}` : ''}`);
+      const terms = el('a', '', c.license);
+      terms.href = c.license === 'CC0' ? 'https://creativecommons.org/publicdomain/zero/1.0/' : 'https://creativecommons.org/licenses/by/4.0/';
+      terms.target = '_blank';
+      terms.rel = 'noreferrer';
+      p.append(a, ` – ${c.author}, `, terms, c.changes ? `. ${c.changes}` : '');
       more.append(p);
     }
+    const software = el('a', '', 'Licences of the software');
+    software.href = `${import.meta.env.BASE_URL}licenses.txt`;
+    software.target = '_blank';
+    const last = el('p');
+    last.append(software);
+    more.append(last);
     this.panel.append(more);
     this.refresh();
     parent.append(this.panel);
