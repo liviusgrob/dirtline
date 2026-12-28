@@ -1,0 +1,128 @@
+# Auftrag: DIRTLINE neu aufbauen
+
+Baue ein Browser-Rennspiel zum Zuschauen: Acht autonome Fahrer fahren ein Rennen, gezeigt wie eine echte TV-Übertragung. Der Zuschauer steuert kein Auto und bewegt keine Kamera mit der Maus. Er darf Kamera, Fahrer und Strecke per Knopf wählen. Die Texte im Spiel sind auf Englisch, mit mir schreibst du auf Deutsch.
+
+**Ziel:** Wer die Seite öffnet, soll in den ersten 10 Sekunden denken, er schaue eine Rallycross-Übertragung, und das Rennen zu Ende schauen wollen.
+
+Die bisherige Version ist nur Referenz für Idee und Name: https://break-the-scroll-livius.liviusgrob.chatgpt.site
+Übernimm ihren Code nicht.
+
+## So arbeitest du
+
+1. Arbeite in Phasen. Beginne die nächste erst, wenn alle Kriterien der aktuellen erfüllt sind und ich «weiter» geschrieben habe.
+2. «Technisch getestet» zählt nicht. Öffne das Spiel am Ende jeder Phase in Chrome, mach von jeder Kamera auf jeder vorhandenen Strecke einen Screenshot und schau ihn dir an. Zeig mir die Screenshots und nenne die drei grössten Schwächen, bevor ich sie finde.
+3. Kannst du etwas nicht prüfen oder beschaffen, sag es sofort und frag mich. Ersetze nichts stillschweigend.
+4. Eine Strecke in sehr guter Qualität ist mehr wert als vier mittelmässige.
+5. Mach nach jeder erfüllten Phase einen Git-Commit und push ihn.
+
+## Du arbeitest in der Cloud
+
+- Rechne damit, dass deine Umgebung keine Grafikkarte hat. Nutze das installierte Chrome mit Software-Rendering (SwiftShader) für Standbilder. Baue dafür einen Fotomodus: `?shot=1&seed=…&t=…&cam=…` spult die Simulation vor und rendert genau ein Bild.
+- Bildrate und Bewegungsgefühl kannst du so nicht beurteilen. Behaupte dazu nichts. Ich teste das auf meinem Laptop.
+- Baue dafür eine Anzeige ein, die mit der Taste F die mittlere Bildrate, das langsamste Bild und die Qualitätsstufe zeigt. Ich schicke dir die Werte.
+- Richte in Phase 0 eine automatische Veröffentlichung auf GitHub Pages ein, damit ich jeden Stand über einen Link öffnen kann. Sag mir genau, was ich dafür auf GitHub anklicken muss.
+- Ist eine Webseite blockiert, nenne mir die Domain. Dann gebe ich sie frei oder lade die Datei selbst ins Repository.
+- Halte Dateien unter 50 MB.
+
+## Technik
+
+- Vite, TypeScript und Three.js mit WebGLRenderer. Kein selbst geschriebener Renderer.
+- Rapier für die Fahrphysik (`DynamicRayCastVehicleController`): Federung, Reifengrip pro Untergrund, Gewichtsverlagerung, echte Kollisionen.
+- Physik mit festem Zeitschritt von 60 Hz. Positionen werden für die Anzeige interpoliert.
+- Simulation und Darstellung sind getrennt, damit Rennen ohne Grafik im Terminal laufen können (`npm run sim`).
+- Modelle als GLB mit Meshopt, Texturen als KTX2, dazu LODs und Instancing für Vegetation.
+- Gleicher Seed ergibt das gleiche Rennen.
+
+## Phase 0: Assets und Look
+
+Noch kein Spielcode. Liefere mir:
+
+- drei Beschreibungen mit Links zu Referenzbildern für den Look: Rallycross am späten Nachmittag, tiefe Sonne, Staub im Gegenlicht
+- eine Tabelle mit Vorschlägen für Autos, Streckenobjekte, Vegetation, Texturen, HDRI und Sounds: Link, Lizenz, Dreiecke, Texturgrösse, Vorschaubild
+
+Regeln für Assets:
+
+- Nur CC0 oder CC BY. Bei CC BY kommen Autor und Link auf die Credits-Seite.
+- Keine Modelle, deren Lizenz verbietet, dass Dritte die Datei herunterladen können. In einem Webspiel sind GLB-Dateien abrufbar.
+- Autos: realistische Proportionen, PBR-Texturen, getrennte Räder, etwa 30'000 bis 80'000 Dreiecke. Keine Low-Poly-Spielzeugautos.
+- Alle Autos einer Strecke passen im Stil zusammen. Zwei bis drei Modelle mit acht verschiedenen Lackierungen genügen.
+- Für Sketchfab logge ich mich selbst ein. Gib mir die Liste, und ich lade die Dateien in `assets/raw/`.
+
+**Fertig, wenn:** ich die Asset-Liste freigegeben habe.
+
+## Phase 1: Ein Auto, ein Streckenabschnitt
+
+Ein Auto fährt autonom etwa 300 Meter Schotterstrecke mit einer Kurve und einer Kuppe. Hier entsteht die Qualität, die später überall gilt.
+
+- Licht: HDRI, tiefe Sonne, weiche Schatten in Kaskaden, passende Belichtung, ACES
+- Strecke: Spurrillen, lose Steine am Rand, weicher Übergang ins Gelände, keine sichtbare Kachelung
+- Auto: Lack mit Clearcoat und Reflexionen, Schmutz, Federung sichtbar in Bewegung, Räder lenken und drehen passend zum Tempo
+- Effekte: Staub, der im Gegenlicht leuchtet, Steinchen, Reifenspuren, Bewegungsunschärfe
+
+**Fertig, wenn:**
+- Screenshots aus Verfolger-, Onboard- und Streckenkamera nebeneinander wie Standbilder aus demselben Spiel aussehen
+- die Onboard-Kamera bei jedem Automodell freie Sicht hat und nie in der Karosserie steckt
+- es auf meinem Laptop (AMD Radeon 860M, 1080p) in der Standardeinstellung mit 60 fps läuft, von mir gemessen
+
+## Phase 2: Das Rennen
+
+Acht Fahrer, eine ganze Strecke, drei Runden.
+
+- Jeder Fahrer hat eine Ideallinie, Bremspunkte und einen erkennbaren Charakter: aggressiv, sauber, fehleranfällig, stark am Start.
+- Überholen entsteht durch Windschatten, spätes Bremsen und Fehler, nicht durch seitliches Verschieben.
+- Fahrer verbremsen sich, driften, drehen sich und können ausfallen. Schäden sind am Auto sichtbar und beeinflussen das Fahren.
+- Rallycross-Regel «Joker Lap»: Jeder fährt einmal pro Rennen eine längere Zusatzschlaufe. Das schafft Strategie und Positionswechsel.
+
+**Fertig, wenn** `npm run sim` über 200 Rennen zeigt:
+- kein Fahrer gewinnt mehr als 30 Prozent, jeder gewinnt mindestens einmal
+- im Schnitt mindestens zwei Führungswechsel pro Rennen
+- höchstens acht Kontakte pro Rennen, davon höchstens zwei schwere
+- in mindestens 30 Prozent der Rennen fällt jemand aus
+- der Abstand zwischen Platz 1 und 2 im Ziel liegt meistens unter zwei Sekunden
+
+## Phase 3: TV-Regie
+
+- Kameras: fest montierte Streckenkameras mit Zoom und Schwenk, Verfolger, Onboard, Helikopter, tiefe Kurvenkamera, Zielkamera
+- Die Regie erkennt Zweikämpfe und schneidet **vor** dem Überholmanöver hin, nicht danach.
+- Eine Einstellung dauert mindestens 3 Sekunden. Kein Schnitt über die Achse, damit die Fahrtrichtung klar bleibt.
+- Kamera mit Trägheit und leichtem Wackeln bei Tempo. Sie fährt nie durch Boden oder Objekte.
+- Zeitlupen-Wiederholung nach grossen Szenen, kurz mit «REPLAY» markiert
+- Ablauf: Startaufstellung mit Kamerafahrt, Ampel, Rennen, Zieldurchfahrt, Podium
+
+**Fertig, wenn:** ein Protokoll über 20 Rennen zeigt, dass jeder Führungswechsel im Bild war, du zu fünf davon Standbilder geprüft hast und ich ein ganzes Rennen angeschaut habe.
+
+## Phase 4: Ton und Oberfläche
+
+- Motor pro Auto passend zu Drehzahl und Last, Schotter, Reifen, Aufprall, Publikum, Doppler-Effekt bei Vorbeifahrten. Start stumm mit gut sichtbarem Ton-Knopf.
+- Das Rennen füllt den ganzen Bildschirm. Einblendungen wie im Fernsehen: schmaler Turm mit den Positionen, Runde, Zweikampf-Abstand.
+- Keine Dashboard-Seitenleiste, keine Karten, kein Dauer-Popup bei jedem Kontakt.
+- Auf dem Handy im Hoch- und Querformat bedienbar.
+
+**Fertig, wenn:** Screenshots bei 1920 × 1080, 390 × 844 und 844 × 390 nichts Wichtiges verdecken.
+
+## Phase 5: Weitere Strecken
+
+Erst jetzt, eine nach der anderen: Wüste, Küste mit GT-Autos, Nachtrennen. Jede bekommt eigenes Licht, eigene Umgebung und eigene Fahrzeugklasse und muss alle Kriterien der Phasen 1 bis 4 erfüllen. Auf Asphalt gibt es Reifenrauch statt Schotterstaub.
+
+## Rendering-Techniken: wo sie hingehören
+
+| Technik | Einsatz |
+|---|---|
+| Procedural noise | Gelände, Schmutz, Kachelung aufbrechen |
+| Normal und Roughness Maps | alle Oberflächen, nasse Stellen |
+| Ambient Occlusion | unter Autos, in Spurrillen, in der Vegetation |
+| Soft directional shadows | Sonne, in Kaskaden |
+| Subsurface Scattering | nur Blätter und Gras im Gegenlicht |
+| Planar Reflection, Water Caustics | nur bei Pfützen oder Wasser direkt an der Strecke |
+| Fresnel | Autolack und Scheiben |
+| Volumetric Fog | Staub und Morgendunst in der Sonne |
+| Emissive Bloom | Scheinwerfer, Bremslichter, Nachtstrecke |
+| ACES Tone Mapping | gesamtes Bild |
+
+Eine Technik kommt nur hinein, wenn man sie im Screenshot sieht und sie das Bild verbessert.
+
+## Beginne jetzt
+
+Speichere diesen Auftrag zuerst unverändert als `CLAUDE.md` im Repository, damit er in jeder neuen Sitzung gilt. Führe daneben `STATUS.md` mit aktueller Phase, offenen Punkten und Entscheidungen.
+
+Starte dann mit Phase 0. Stell mir vorher höchstens drei Fragen, falls etwas Wichtiges unklar ist.
