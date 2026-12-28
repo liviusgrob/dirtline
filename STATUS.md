@@ -1,21 +1,32 @@
 # STATUS
 
-**Phase 1: Ein Auto, ein Streckenabschnitt.** In Arbeit. Planänderung vom Dezember 2026: DIRTLINE ist jetzt ein spielbares Rennspiel, der Zuschauermodus bleibt als zweiter Modus.
+**Phase 1: Ein Auto, ein Streckenabschnitt.** Gebaut und spielbar. Bildrate und Fahrgefühl prüft Livius.
 
 ## Offen, braucht Livius
 
-- Asset-Liste freigeben: [docs/ASSETS.md](docs/ASSETS.md). Phase 0 ist formal noch nicht freigegeben, Phase 1 läuft auf ausdrücklichen Wunsch schon.
-- Autos und Bäume von Sketchfab in `assets/raw/` laden. Bis dahin fährt ein Platzhalter.
 - GitHub Pages einschalten (Settings → Pages → Source: GitHub Actions).
-- Bildrate auf dem Laptop messen (Taste F) und Fahrgefühl freigeben.
+- Bildrate auf dem Laptop messen: Taste F, Standardeinstellung `medium`, 1080p.
+- Fahrgefühl beurteilen, Fahrwerte mit Taste T verstellen und exportieren.
+- Asset-Liste freigeben: [docs/ASSETS.md](docs/ASSETS.md), Autos und Bäume von Sketchfab in `assets/raw/` laden. Bis dahin fährt ein Platzhalter.
+- Plan der Rallycross-Strecke freigeben, bevor sie gebaut wird.
 
-## Vor Phase 2 zu erledigen
+## Geprüft in Phase 1
 
-- Der autonome Fahrer kommt ohne Stabilitätshilfe von der Strecke ab (`npm run sim`).
-- Plan der Rallycross-Strecke von oben zeigen und OK abwarten.
+- Standbilder aller vier Kameras angeschaut (`npm run shots`, Software-Rendering).
+- Freie Sicht der Motorhauben- und Cockpitkamera: je 105 von 105 Strahlen (`npm run check:view`). Bei jedem neuen Auto wiederholen.
+- Der autonome Fahrer bleibt mit jeder Kombination der Fahrhilfen und bei Grip 0,68 bis 1,05 auf der Strecke, mindestens 2,7 m vom Rand (Test in `tests/physics.test.ts` mit 0,74 bis 0,98).
+- Tasten, Menüs, Pause und Fahrwerte-Menü im laufenden Spiel bedient, ohne Fehler.
+- Nicht geprüft: Bildrate, Bewegungsgefühl, Gamepad und Vibration.
+
+## Bekannte Schwächen
+
+- Das Auto ist ein flacher Sportwagen und kein Rallycross-Auto.
+- Der Wald besteht aus wenigen Baumformen und wirkt aus der Nähe wie Karten.
+- Am Streckenrand fehlen Menschen, Zelte und Fahrzeuge, dadurch wirkt es leer.
 
 ## Entscheidungen
 
+- **Pull Requests:** Claude führt sie pro Phase selbständig zusammen (Wunsch vom 28.12.2026). Streckenpläne gibt Livius weiterhin vor dem Bau frei.
 - **Platzhalter-Auto:** «Car Concept» von Khronos (Darmstadt Graphics Group, CC BY 4.0), ohne Logos. Es ist ein moderner Sportwagen und kein Rallycross-Auto. Es wird ersetzt, sobald die Sketchfab-Dateien da sind.
 - **Fahrphysik:** Rapiers `DynamicRayCastVehicleController` trägt Federung und Bodenkontakt. Reifen, Antrieb und Lenkung rechnet `src/sim/car.ts` selbst, weil Rapiers Reifenmodell auf losem Boden nicht driftet, sondern klebt oder rutscht.
 - Alle Fahrwerte stehen in `src/sim/tuning.ts`.

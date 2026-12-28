@@ -155,9 +155,9 @@ export class Car {
       this.controller.setWheelMaxSuspensionTravel(i, rest);
       // Bump stops: the spring gets steeply harder over the last third.
       const deep = clamp((rest - this.state.wheels[i]!.suspension) / rest, 0, 1);
-      this.controller.setWheelSuspensionStiffness(i, stiffness * (1 + 3.5 * smoothstep(0.62, 1, deep)));
-      this.controller.setWheelSuspensionCompression(i, (t.suspensionBump * 2 * w0) / 4);
-      this.controller.setWheelSuspensionRelaxation(i, (t.suspensionRebound * 2 * w0) / 4);
+      this.controller.setWheelSuspensionStiffness(i, stiffness * (1 + 2.2 * smoothstep(0.62, 1, deep)));
+      this.controller.setWheelSuspensionCompression(i, ((t.suspensionBump * 2 * w0) / 4) * (1 + 0.9 * smoothstep(0.5, 1, deep)));
+      this.controller.setWheelSuspensionRelaxation(i, ((t.suspensionRebound * 2 * w0) / 4) * (1 + 1.6 * smoothstep(0.45, 0.9, deep))); // a landing must not throw the car up again
       this.controller.setWheelMaxSuspensionForce(i, m * 45);
     }
   }

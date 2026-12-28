@@ -65,7 +65,7 @@ class Grade extends Effect {
       void mainImage(const in vec4 inputColor, const in vec2 uv, out vec4 outputColor) {
         vec3 c = inputColor.rgb;
         float l = dot(c, vec3(0.2126, 0.7152, 0.0722));
-        c = mix(vec3(l), c, 1.07);
+        c = mix(vec3(l), c, 1.1) * vec3(1.025, 1.0, 0.965);
         c += vec3(0.012, 0.002, -0.016) * smoothstep(0.35, 1.0, l) + vec3(-0.004, 0.0, 0.009) * (1.0 - smoothstep(0.0, 0.35, l));
         vec2 d = (uv - 0.5) * vec2(1.0, 0.86);
         c *= 1.0 - 0.42 * smoothstep(0.28, 0.86, length(d));

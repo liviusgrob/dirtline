@@ -14,7 +14,7 @@ Die bisherige Version ist nur Referenz für Idee und Name: https://break-the-scr
 
 ## So arbeitest du
 
-1. Arbeite in Phasen. Beginne die nächste erst, wenn alle Kriterien der aktuellen erfüllt sind und ich «weiter» geschrieben habe.
+1. Arbeite in Phasen. Führe den Pull Request jeder Phase selbständig auf GitHub zusammen und mach mit der nächsten weiter, bis das vollständige Spiel auf der GitHub-Website spielbar und anschaubar ist. Ein «weiter» von mir ist dafür nicht nötig. Was nur ich messen oder beurteilen kann, bleibt in `STATUS.md` offen, bis ich es gemeldet habe. Den Plan jeder Strecke gebe ich weiterhin vor dem Bau frei.
 2. «Technisch getestet» zählt nicht. Öffne das Spiel am Ende jeder Phase in Chrome, mach von jeder Kamera auf jeder vorhandenen Strecke einen Screenshot und schau ihn dir an. Zeig mir die Screenshots und nenne die drei grössten Schwächen, bevor ich sie finde.
 3. Kannst du etwas nicht prüfen oder beschaffen, sag es sofort und frag mich. Ersetze nichts stillschweigend.
 4. Eine Strecke in sehr guter Qualität ist mehr wert als vier mittelmässige.

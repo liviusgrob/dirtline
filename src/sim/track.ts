@@ -38,7 +38,7 @@ export const STAGE_ONE: TrackDef = {
     { length: 112, turn: 0 },
   ],
   elevation: [
-    [0, 0], [30, 0], [44, 0.3], [58, 2.05], [63, 2.4], [76, 0.95], [90, 0],
+    [0, 0], [30, 0], [44, 0.2], [62, 2.5], [86, 0.3], [98, 0],
     [120, -0.5], [165, 0.2], [215, 0.9], [262, 0.3], [330, 0.2],
   ],
   halfWidth: 5.4,
@@ -203,7 +203,7 @@ export class Track {
     let road = this.sample(this.elevation, s) + bank * inner - 0.0016 * inner * inner;
     road += 0.022 * noise2(px / 1.9, pz / 1.9, seed + 5) + 0.05 * noise2(px / 9, pz / 9, seed + 6);
     // Braking bumps before and inside the bend.
-    road += 0.02 * Math.sin((s * 2 * Math.PI) / 2.7) * smoothstep(82, 96, s) * (1 - smoothstep(118, 130, s));
+    road += 0.012 * Math.sin((s * 2 * Math.PI) / 3.4) * smoothstep(82, 96, s) * (1 - smoothstep(118, 130, s));
 
     // A swept-up rim of gravel; thicker where cars run wide.
     const wide = 0.1 + 0.22 * smoothstep(0.008, 0.035, Math.abs(k)) * (Math.sign(-k) === Math.sign(d) ? 1 : 0.35);

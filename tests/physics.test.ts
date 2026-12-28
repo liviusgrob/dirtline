@@ -4,6 +4,7 @@ import type { CarInput } from '../src/sim/car.ts';
 import { rotate, v3, wrapAngle } from '../src/sim/math.ts';
 import { DT, initPhysics, Sim } from '../src/sim/sim.ts';
 import { STAGE_ONE, Track } from '../src/sim/track.ts';
+import { defaultTuning } from '../src/sim/tuning.ts';
 
 await initPhysics();
 const track = new Track(STAGE_ONE);
@@ -116,4 +117,18 @@ test('recover puts the car back on the track, upright', () => {
   for (let i = 0; i < 60; i++) sim.step();
   assert.ok(edge(sim) < 0);
   assert.ok(rotate(sim.car.state.rotation, v3(0, 1, 0)).y > 0.97);
+});
+
+test('the autonomous driver stays on the track with every mix of driving aids and grip', () => {
+  for (const gripGravel of [0.74, 0.86, 0.98]) for (const steering of [true, false]) for (const stability of [true, false]) {
+    const sim = new Sim({ track, tuning: { ...defaultTuning(), gripGravel }, assists: { steering, stability } });
+    let worst = -Infinity;
+    for (let i = 0; i < 30 / DT && sim.lastRun === null; i++) {
+      sim.step(sim.autoInput());
+      worst = Math.max(worst, edge(sim));
+    }
+    const label = `grip ${gripGravel}, steering help ${steering}, stability ${stability}`;
+    assert.ok(sim.lastRun !== null, `${label}: no finish`);
+    assert.ok(worst < -0.9, `${label}: ${(-worst).toFixed(2)} m to the edge`);
+  }
 });

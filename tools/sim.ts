@@ -1,6 +1,7 @@
 // Headless run: `npm run sim`. Phase 1 has one car; the 200 races of phase 2
 // will build on the same loop.
 import type { CarInput } from '../src/sim/car.ts';
+import { dot, rotate, v3 } from '../src/sim/math.ts';
 import { DT, initPhysics, Sim } from '../src/sim/sim.ts';
 import { STAGE_ONE, Track } from '../src/sim/track.ts';
 import { defaultTuning } from '../src/sim/tuning.ts';
@@ -19,7 +20,10 @@ function autonomous(steering: boolean, stability: boolean): Record<string, strin
     air = Math.max(air, s.airborne);
     if (s.airborne === 0 && air > longest) longest = air;
     edge = Math.max(edge, at.edge);
-    if (s.speed > 6) angle = Math.max(angle, Math.abs(Math.asin(Math.min(1, s.wheels[2]!.slipSide / Math.hypot(s.speed, 0.1)))));
+    if (s.speed > 6) {
+      const left = rotate(s.rotation, v3(1, 0, 0));
+      angle = Math.max(angle, Math.abs(Math.atan2(dot(s.velocity, left), s.speed)));
+    }
     if (at.s > 118 && at.s < 170) minBend = Math.min(minBend, s.speed);
   }
   return {
