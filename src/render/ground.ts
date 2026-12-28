@@ -43,8 +43,8 @@ export class Ground {
   readonly material: MeshStandardMaterial;
 
   constructor(track: Track, lighting: Lighting, layersA: Texture, layersB: Texture, noise: Texture) {
-    this.material = groundMaterial(lighting, layersA, layersB, noise);
-    this.group.add(this.ribbon(track));
+    this.material = groundMaterial(lighting, layersA, layersB, noise, track.closed ? track.def.startAt : -100);
+    this.ribbon(track);
     this.terrain(track);
   }
 
@@ -70,27 +70,30 @@ export class Ground {
     return mesh;
   }
 
-  /** Fine mesh along the course, with ruts, closed by round caps on the pads. */
-  private ribbon(track: Track): Group {
-    const out = new Group();
-    const across = 104;
+  /** Fine mesh along the course, with ruts. A stage ends in round caps on its pads. */
+  private ribbon(track: Track): void {
     const overlap = 3.2;
-    const row = (s: number): [number, number][] => {
-      const w = track.sample(track.width, s) + overlap;
-      return Array.from({ length: across + 1 }, (_, i) => {
-        const p = track.position(s, -w + (2 * w * i) / across);
-        return [p.x, p.z];
-      });
-    };
     const step = 0.36;
     const rowsPerMesh = 80;
-    const rows = Math.round(track.length / step);
-    for (let from = 0; from < rows; from += rowsPerMesh) {
-      const to = Math.min(rows, from + rowsPerMesh);
-      const points: [number, number][][] = [];
-      for (let r = from; r <= to; r++) points.push(row((r / rows) * track.length));
-      out.add(this.add(this.grid(track, points, overlap), 12, 45));
-    }
+    /** `at` gives the middle and the half width of the strip. */
+    const strip = (from: number, to: number, across: number, at: (s: number) => [number, number], joker: boolean): void => {
+      const rows = Math.round((to - from) / step);
+      for (let first = 0; first < rows; first += rowsPerMesh) {
+        const points: [number, number][][] = [];
+        const along: number[] = [];
+        for (let r = first; r <= Math.min(rows, first + rowsPerMesh); r++) {
+          const s = from + ((to - from) * r) / rows;
+          const [mid, w] = at(s);
+          along.push(s);
+          points.push(Array.from({ length: across + 1 }, (_, i) => { const p = track.position(s, mid - w + (2 * w * i) / across); return [p.x, p.z]; }));
+        }
+        this.add(this.grid(track, points, { overlap, along, joker }), 12, 45);
+      }
+    };
+    strip(0, track.length, 104, (s) => [0, track.sample(track.width, s) + overlap], false);
+    const j = track.def.joker;
+    if (j) strip(j.from + 2, j.to - 2, 72, (s) => [track.sample(track.jokerOffset, s), j.halfWidth + overlap], true);
+    if (track.closed) return;
     for (const end of [0, 1]) {
       const s = end * track.length;
       const c = track.position(s, 0);
@@ -100,9 +103,8 @@ export class Ground {
         const angle = c.heading + (end ? Math.PI / 2 - (a / 72) * Math.PI : -Math.PI / 2 - (a / 72) * Math.PI);
         points.push(Array.from({ length: 53 }, (_, i) => [c.x + Math.sin(angle) * ((w * i) / 52), c.z + Math.cos(angle) * ((w * i) / 52)]));
       }
-      out.add(this.add(this.grid(track, points, overlap), 12, 45));
+      this.add(this.grid(track, points, { overlap }), 12, 45);
     }
-    return out;
   }
 
   /** The country around, coarser with distance. */
@@ -115,7 +117,7 @@ export class Ground {
         const cells = near < 4 ? 80 : near < 22 ? 40 : 16;
         const points: [number, number][][] = [];
         for (let i = 0; i <= cells; i++) points.push(Array.from({ length: cells + 1 }, (_, j) => [x + (size * i) / cells, z + (size * j) / cells]));
-        this.add(this.grid(track, points, 0, 0.5), cells === 80 ? 8 : 0, 60);
+        this.add(this.grid(track, points, { skirt: 0.5 }), cells === 80 ? 8 : 0, 60);
       }
     }
   }
@@ -124,7 +126,7 @@ export class Ground {
    * Grid of world points. The ribbon dips below the terrain at its rim and the
    * terrain stays below the ribbon on the track, so no seam can open.
    */
-  private grid(track: Track, points: [number, number][][], overlap: number, skirt = 0): { geometry: BufferGeometry; lods: Lods } {
+  private grid(track: Track, points: [number, number][][], { overlap = 0, skirt = 0, along = null, joker = false }: { overlap?: number; skirt?: number; along?: number[] | null; joker?: boolean }): { geometry: BufferGeometry; lods: Lods } {
     const nu = points.length;
     const nv = points[0]!.length;
     const pad = skirt > 0 ? 1 : 0;
@@ -132,25 +134,47 @@ export class Ground {
     const pos = new Float32Array(count * 3);
     const nor = new Float32Array(count * 3);
     const info = new Float32Array(count * 4);
+    const road = new Float32Array(count * 4);
+    const spots = points.map((l) => l.map(([x, z]) => track.locate(x, z)));
+    const heights = points.map((l, u) => l.map(([x, z], v) => visualHeight(track, x, z, spots[u]![v]!)));
     let o = 0;
     for (let u = -pad; u < nu + pad; u++) {
       for (let v = -pad; v < nv + pad; v++) {
-        const [x, z] = points[clamp(u, 0, nu - 1)]![clamp(v, 0, nv - 1)]!;
-        const at = track.locate(x, z);
-        let y = visualHeight(track, x, z, at);
+        const i = clamp(u, 0, nu - 1), k = clamp(v, 0, nv - 1);
+        const [x, z] = points[i]![k]!;
+        const at = spots[i]![k]!;
+        let y = heights[i]![k]!;
+        const beside = Math.abs(at.d) - track.sample(track.width, at.s);
         if (overlap > 0) y -= 0.12 * smoothstep(overlap - 0.8, overlap, at.edge);
-        else y -= 0.35 * (1 - smoothstep(overlap + 1.4, overlap + 2.2, at.edge));
+        else y -= 0.35 * (1 - smoothstep(1.4, 2.2, at.edge));
+        // Where the joker lane leaves and joins, the main road is on top.
+        if (joker) y -= 0.15 * (1 - smoothstep(overlap - 0.8, overlap - 0.2, beside));
         if (u < 0 || v < 0 || u >= nu || v >= nv) y -= skirt;
-        const e = overlap > 0 ? 0.09 : 0.35;
-        const hx = visualHeight(track, x + e, z) - visualHeight(track, x - e, z);
-        const hz = visualHeight(track, x, z + e) - visualHeight(track, x, z - e);
-        const l = Math.hypot(hx, 2 * e, hz);
+        let sx: number, sz: number;
+        if (i > 0 && k > 0 && i < nu - 1 && k < nv - 1) {
+          // Slope from the four neighbours in the grid.
+          const [ax, az] = points[i - 1]![k]!, [bx, bz] = points[i + 1]![k]!, [cx, cz] = points[i]![k - 1]!, [dx, dz] = points[i]![k + 1]!;
+          const px = bx - ax, pz = bz - az, ph = heights[i + 1]![k]! - heights[i - 1]![k]!;
+          const qx = dx - cx, qz = dz - cz, qh = heights[i]![k + 1]! - heights[i]![k - 1]!;
+          const det = px * qz - pz * qx;
+          sx = (ph * qz - qh * pz) / det;
+          sz = (qh * px - ph * qx) / det;
+        } else {
+          const e = overlap > 0 ? 0.18 : 0.35;
+          sx = (visualHeight(track, x + e, z) - visualHeight(track, x - e, z)) / (2 * e);
+          sz = (visualHeight(track, x, z + e) - visualHeight(track, x, z - e)) / (2 * e);
+        }
+        const l = Math.hypot(sx, 1, sz);
         pos.set([x, y, z], o * 3);
-        nor.set([-hx / l, (2 * e) / l, -hz / l], o * 3);
-        const line = track.sample(track.line, at.s);
+        nor.set([-sx / l, 1 / l, -sz / l], o * 3);
         // Swept driving line: the field polishes it, loose stones collect beside it.
-        const swept = Math.exp(-(((at.d - line) / 1.9) ** 2)) * (at.edge < 0 ? 1 : 0);
-        info.set([at.edge, track.rut(at.s, at.d), dryness(x, z, at), swept], o * 4);
+        const line = track.sample(at.joker ? track.jokerLine.offset : track.line, at.s);
+        const swept = Math.exp(-(((at.d - line) / (at.joker ? 1.4 : 2.1)) ** 2)) * (at.edge < 0 ? 1 : 0);
+        info.set([at.edge, track.rut(at.s, at.d, at.joker), dryness(x, z, at), swept], o * 4);
+        if (along) {
+          const s = along[i]! + track.ahead(along[i]!, at.s);
+          road.set([track.tarmacAt(at.s, at.d), s, at.joker ? 0 : kerb(track, at.s, at.d), at.d], o * 4);
+        }
         o++;
       }
     }
@@ -180,10 +204,18 @@ export class Ground {
     g.setAttribute('position', new BufferAttribute(pos, 3));
     g.setAttribute('normal', new BufferAttribute(nor, 3));
     g.setAttribute('aInfo', new BufferAttribute(info, 4));
+    g.setAttribute('aRoad', new BufferAttribute(road, 4));
     g.setIndex(new BufferAttribute(new Uint32Array(index), 1));
     g.computeBoundingSphere();
     return { geometry: g, lods };
   }
+}
+
+/** 0..1: painted kerb on the inside of a tarmac bend and on its way out. */
+function kerb(track: Track, s: number, d: number): number {
+  if (track.sample(track.tarmac, s) < 0.5) return 0;
+  const inside = Math.max(0, track.sample(track.curvature, s) * Math.sign(d), 0.7 * -track.sample(track.curvature, s - 22) * Math.sign(d));
+  return smoothstep(0.008, 0.016, inside);
 }
 
 /** Every `stride`-th grid line, always with the first, the last and the skirt. */
@@ -195,18 +227,18 @@ function lines(n: number, pad: number, stride: number): number[] {
   return out;
 }
 
-function groundMaterial(lighting: Lighting, a: Texture, b: Texture, noise: Texture): MeshStandardMaterial {
+function groundMaterial(lighting: Lighting, a: Texture, b: Texture, noise: Texture, start: number): MeshStandardMaterial {
   const m = new MeshStandardMaterial({ roughness: 1, metalness: 0 });
   return lighting.setup(m, {
     key: 'ground',
     apply(shader) {
-      Object.assign(shader.uniforms, { tA: { value: a }, tB: { value: b }, tN: { value: noise } });
+      Object.assign(shader.uniforms, { tA: { value: a }, tB: { value: b }, tN: { value: noise }, uStart: { value: start } });
       shader.vertexShader = shader.vertexShader
-        .replace('#include <common>', '#include <common>\nattribute vec4 aInfo; varying vec4 vInfo; varying vec3 vWorld;')
-        .replace('#include <begin_vertex>', '#include <begin_vertex>\nvInfo = aInfo; vWorld = position;');
+        .replace('#include <common>', '#include <common>\nattribute vec4 aInfo; attribute vec4 aRoad; varying vec4 vInfo; varying vec4 vRoad; varying vec3 vWorld;')
+        .replace('#include <begin_vertex>', '#include <begin_vertex>\nvInfo = aInfo; vRoad = aRoad; vWorld = position;');
       shader.fragmentShader = shader.fragmentShader
         .replace('#include <common>', /* glsl */`#include <common>
-          varying vec4 vInfo; varying vec3 vWorld;
+          varying vec4 vInfo; varying vec4 vRoad; varying vec3 vWorld; uniform float uStart;
           uniform mediump sampler2DArray tA; uniform mediump sampler2DArray tB; uniform sampler2D tN;
           struct Soil { vec3 color; float height; vec2 bump; float rough; float ao; };
           const mat2 TURN = mat2(0.7986, 0.6018, -0.6018, 0.7986);
@@ -250,33 +282,38 @@ function groundMaterial(lighting: Lighting, a: Texture, b: Texture, noise: Textu
             float dry = clamp(vInfo.z + (n1.b - 0.5) * 0.5, 0.0, 1.0);
             float swept = vInfo.w;
 
-            float w[6];
+            // Tarmac: a cleaner edge, and gravel carried onto it where the surface changes.
+            float tar = smoothstep(0.38, 0.62, vRoad.x + (n1.g - 0.5) * 0.5 + (n3.g - 0.5) * 0.35);
+            edge = mix(edge, vInfo.x + (n3.g - 0.5) * 0.35 + (n1.g - 0.5) * 0.4, tar);
+            float w[7];
             float road = 1.0 - smoothstep(-0.5, 0.7, edge);
             float loose = smoothstep(-2.4, -0.4, edge) * (1.0 - smoothstep(0.7, 2.2, edge));
             loose = max(loose, road * smoothstep(0.62, 0.86, n2.b * 0.6 + n1.a * 0.4) * (1.0 - swept) * 0.75);
+            loose *= 1.0 - tar * (0.55 + 0.45 * (1.0 - smoothstep(-0.9, 0.0, edge)));
             float verge = smoothstep(0.3, 1.6, edge) * (1.0 - smoothstep(2.6, 5.4, edge));
             float field = smoothstep(1.7, 4.2, edge);
-            w[0] = road * (1.0 - 0.65 * loose);
+            w[0] = road * (1.0 - 0.65 * loose) * (1.0 - tar);
             w[1] = loose;
-            w[2] = road * clamp(rut * 0.85 + swept * 0.12, 0.0, 0.8);
+            w[2] = road * clamp(rut * 0.85 + swept * 0.12, 0.0, 0.8) * (1.0 - tar);
             w[3] = verge;
             w[4] = field * smoothstep(0.32, 0.72, dry);
             w[5] = field * (1.0 - smoothstep(0.32, 0.72, dry));
+            w[6] = road * tar;
 
-            float sizes[6] = float[6](2.48, 3.2, 1.7, 1.5, 2.0, 2.0);
-            Soil s[6];
+            float sizes[7] = float[7](2.48, 3.2, 1.7, 1.5, 2.0, 2.0, 2.2);
+            Soil s[7];
             float top = 0.0;
             // A layer far below the strongest one cannot show, not even with its highest stones.
-            float least = max(0.02, max(max(max(w[0], w[1]), max(w[2], w[3])), max(w[4], w[5])) - 0.5);
+            float least = max(0.02, max(max(max(w[0], w[1]), max(w[2], w[3])), max(max(w[4], w[5]), w[6])) - 0.5);
             // Size of a pixel on the ground, so that a zoomed camera keeps the relief.
             bool near = max(dot(dx, dx), dot(dy, dy)) < 0.012;
-            for (int i = 0; i < 6; i++) {
+            for (int i = 0; i < 7; i++) {
               s[i] = Soil(vec3(0.0), 0.0, vec2(0.0), 0.0, 0.0);
               if (w[i] > least) { s[i] = soil(float(i), sizes[i], p, dx, dy, i < 3 ? slow : n2.g * 0.6 + n1.r * 0.4, near); top = max(top, w[i] + s[i].height * 0.55); }
             }
             // Height blend: the higher stones of the weaker layer still show.
             vec3 color = vec3(0.0); vec2 bump = vec2(0.0); float rough = 0.0; float ao = 0.0; float sum = 0.0;
-            for (int i = 0; i < 6; i++) {
+            for (int i = 0; i < 7; i++) {
               if (w[i] <= least) continue;
               float k = max(w[i] + s[i].height * 0.55 - top + 0.16, 0.0);
               color += s[i].color * k; bump += s[i].bump * k; rough += s[i].rough * k; ao += s[i].ao * k; sum += k;
@@ -288,9 +325,42 @@ function groundMaterial(lighting: Lighting, a: Texture, b: Texture, noise: Textu
             float grey = dot(color, vec3(0.3, 0.59, 0.11));
             vec3 gravel = grey * vec3(1.26, 1.02, 0.76);
             float dust = clamp(road + loose + verge * 0.55, 0.0, 1.0);
+            float hard = road * tar * (1.0 - loose);
+            dust *= 1.0 - hard;
             color = mix(color, gravel * 1.02, dust * 0.72);
-            color *= mix(1.0, 0.72, rut * road);                       // damp soil in the ruts
-            color *= 1.0 + 0.10 * swept * road;
+            color *= mix(1.0, 0.72, rut * road * (1.0 - tar));                       // damp soil in the ruts
+            color *= 1.0 + 0.10 * swept * road * (1.0 - tar);
+            if (hard > 0.0) {
+              // Dust lies where nobody drives, rubber where everybody does.
+              vec3 old = grey * vec3(1.03, 1.0, 0.95) * 1.15;
+              old = mix(old, vec3(0.30, 0.245, 0.18), (1.0 - swept) * (0.18 + 0.5 * smoothstep(0.45, 0.75, slow) + 0.35 * smoothstep(-2.0, -0.4, vInfo.x)) * 0.8);
+              old *= 1.0 - 0.38 * swept;
+              // Paint: kerbs in the bends, a white line elsewhere, the start line and the grid.
+              float worn = smoothstep(0.25, 0.6, n3.b * 0.6 + n1.r * 0.5);
+              float px = max(length(vec2(dFdx(vInfo.x), dFdy(vInfo.x))), 0.004);
+              float inKerb = vRoad.z * smoothstep(-1.05 - px, -1.05 + px, vInfo.x) * (1.0 - smoothstep(-0.18 - px, -0.18 + px, vInfo.x));
+              float ps = max(length(vec2(dFdx(vRoad.y), dFdy(vRoad.y))), 0.002);
+              float stripe = smoothstep(-ps, ps, (abs(fract(vRoad.y / 2.4) - 0.5) - 0.25) * 2.4);
+              old = mix(old, mix(vec3(0.42, 0.035, 0.02), vec3(0.62, 0.59, 0.53), stripe) * (0.7 + 0.3 * worn), inKerb * (0.72 + 0.28 * worn));
+              float line = (1.0 - vRoad.z) * smoothstep(-0.52 - px, -0.52 + px, vInfo.x) * (1.0 - smoothstep(-0.38 - px, -0.38 + px, vInfo.x));
+              float ahead = vRoad.y - uStart;
+              float cross = abs(vRoad.w);
+              if (ahead > -30.0 && ahead < 3.0 && vInfo.x < -0.5) {
+                float box = floor(ahead / 0.45) + floor(vRoad.w / 0.45);
+                float chess = step(0.0, ahead) * step(ahead, 0.9);
+                line = max(line, chess * step(0.5, fract(box * 0.5)));
+                // Grid boxes: rows of three, two and three.
+                for (int r = 0; r < 3; r++) {
+                  float nose = ahead + 5.0 + float(r) * 8.0 - 2.55;
+                  float to = r == 1 ? abs(cross - 2.1) : abs(vRoad.w - 4.0 * floor(vRoad.w / 4.0 + 0.5));
+                  float inRow = r == 1 ? 1.0 : step(cross, 5.4);
+                  line = max(line, inRow * step(to, 1.2) * smoothstep(0.075 + ps, 0.075, abs(nose)));
+                  line = max(line, inRow * smoothstep(0.06 + px, 0.06, abs(to - 1.2)) * step(-1.1, nose) * step(nose, 0.075));
+                }
+              }
+              old = mix(old, vec3(0.62, 0.59, 0.53), line * (0.5 + 0.4 * worn));
+              color = mix(color, old, hard);
+            }
             color *= 0.80 + 0.42 * mix(n2.a, slow, 0.4);               // slow tone changes
             color = mix(color, color * vec3(1.12, 1.0, 0.80), field * dry * 0.6);
             // Dust thrown out by the cars whitens the first metres of grass.
@@ -298,9 +368,9 @@ function groundMaterial(lighting: Lighting, a: Texture, b: Texture, noise: Textu
 
             diffuseColor.rgb *= color;
             float far = 1.0 - smoothstep(25.0, 110.0, dist);
-            groundBump = bump * mix(0.35, 1.0, far) * (1.0 + 0.35 * loose);
-            groundRough = clamp(rough * 1.05 - 0.10 * swept * road, 0.45, 1.0);
-            groundAo = mix(1.0, ao, 0.9) * (1.0 - 0.28 * rut * road);
+            groundBump = bump * mix(0.35, 1.0, far) * (1.0 + 0.35 * loose) * mix(1.0, 0.55, hard);
+            groundRough = clamp(rough * 1.05 - 0.10 * swept * road - 0.08 * hard, 0.45, 1.0);
+            groundAo = mix(1.0, ao, 0.9) * (1.0 - 0.28 * rut * road * (1.0 - tar));
           }`)
         .replace('#include <roughnessmap_fragment>', 'float roughnessFactor = groundRough;')
         .replace('#include <normal_fragment_maps>', /* glsl */`

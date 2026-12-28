@@ -3,14 +3,14 @@
 import { NEUTRAL, type CarInput } from '../sim/car.ts';
 import { clamp } from '../sim/math.ts';
 
-export type Action = 'camera' | 'reset' | 'pause' | 'stats' | 'tuning' | 'auto' | 'steerHelp' | 'stability' | 'confirm';
+export type Action = 'camera' | 'reset' | 'pause' | 'stats' | 'tuning' | 'auto' | 'steerHelp' | 'stability' | 'confirm' | 'ghost' | 'up' | 'down';
 
 const KEYS: Record<string, Action> = {
-  KeyC: 'camera', KeyR: 'reset', Escape: 'pause', KeyF: 'stats', KeyT: 'tuning', KeyP: 'auto', Digit1: 'steerHelp', Digit2: 'stability', Enter: 'confirm',
+  KeyC: 'camera', KeyR: 'reset', Escape: 'pause', KeyF: 'stats', KeyT: 'tuning', KeyP: 'auto', Digit1: 'steerHelp', Digit2: 'stability', Enter: 'confirm', KeyG: 'ghost',
 };
 const DRIVE = new Set(['KeyW', 'KeyA', 'KeyS', 'KeyD', 'ArrowUp', 'ArrowDown', 'ArrowLeft', 'ArrowRight', 'Space']);
 /** Standard gamepad mapping: buttons that trigger actions. */
-const PAD: [number, Action][] = [[3, 'camera'], [1, 'reset'], [9, 'pause'], [8, 'auto']];
+const PAD: [number, Action][] = [[3, 'camera'], [1, 'reset'], [9, 'pause'], [8, 'auto'], [0, 'confirm'], [12, 'up'], [13, 'down']];
 
 export class Input {
   /** What the player last used, for the right key hints. */
@@ -19,6 +19,8 @@ export class Input {
   private readonly padDown = new Set<number>();
   private readonly act: (a: Action) => void;
   private rumbleUntil = 0;
+  /** In a menu the arrow keys choose instead of driving. */
+  menu = false;
 
   constructor(act: (a: Action) => void) {
     this.act = act;
@@ -29,6 +31,14 @@ export class Input {
       if (DRIVE.has(e.code)) {
         // Arrow keys belong to a focused slider of the tuning menu.
         if (e.target instanceof HTMLInputElement && e.code.startsWith('Arrow')) return;
+        if (this.menu) {
+          if (e.code === 'Space') return;
+          e.preventDefault();
+          act(e.code === 'ArrowUp' || e.code === 'KeyW' || e.code === 'ArrowLeft' || e.code === 'KeyA' ? 'up' : 'down');
+          return;
+        }
+        if (!e.repeat && e.code === 'ArrowUp') act('up');
+        if (!e.repeat && e.code === 'ArrowDown') act('down');
         this.down.add(e.code);
         this.device = 'keyboard';
         e.preventDefault();
@@ -36,7 +46,8 @@ export class Input {
       }
       const a = KEYS[e.code];
       if (!a || e.repeat) return;
-      if (a === 'confirm' && e.target instanceof HTMLButtonElement) return;
+      // A focused button answers to Enter by itself.
+      if (a === 'confirm') return;
       e.preventDefault();
       act(a);
     });

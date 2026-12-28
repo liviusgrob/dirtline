@@ -58,6 +58,13 @@ export class Driver {
     return sum;
   }
 
+  /** Works out all ways now, not in the middle of a race. */
+  prepare(): this {
+    this.ways ??= { left: this.way(this.track.lanes.left), right: this.way(this.track.lanes.right) };
+    this.extra ??= this.way(this.track.jokerLine);
+    return this;
+  }
+
   offsetAt(s: number): number { return this.mix(OFFSET, s); }
   speedAt(s: number): number { return this.mix(SPEED, s); }
 

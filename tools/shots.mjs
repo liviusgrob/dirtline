@@ -14,8 +14,8 @@ const out = opt('out', new URL('../.shots', import.meta.url).pathname);
 const port = Number(opt('port', 4179));
 const jobs = Number(opt('jobs', 1));
 const seed = opt('seed', 1);
-const cars = opt('cars', 1);
-const list = args.length ? args : ['chase:4.6', 'chase:9.6', 'hood:9.6', 'cockpit:9.6', 'track:4.6', 'track:9.6', 'track:13'];
+const place = opt('place', 2);
+const list = args.length ? args : ['chase:7', 'hood:20', 'cockpit:33', 'track:3', 'track:16', 'track:24', 'track:30'];
 fs.mkdirSync(out, { recursive: true });
 
 const server = spawn(process.execPath, ['node_modules/vite/bin/vite.js', 'preview', '--port', String(port), '--strictPort', '--bypass-lock'], { stdio: ['ignore', 'ignore', 'inherit'], cwd: new URL('..', import.meta.url).pathname });
@@ -32,7 +32,7 @@ try {
       page.on('console', (m) => { if (m.type() === 'error' || m.type() === 'warning') log.push(m.text().slice(0, 1500)); });
       page.on('pageerror', (e) => log.push(String(e)));
       const began = Date.now();
-      await page.goto(`http://localhost:${port}/?shot=1&seed=${seed}&t=${t}&cam=${cam}&q=${quality}&cars=${cars}${orbit ? `&orbit=${orbit}` : ''}`);
+      await page.goto(`http://localhost:${port}/?shot=1&seed=${seed}&t=${t}&cam=${cam}&q=${quality}&place=${place}${orbit ? `&orbit=${orbit}` : ''}`);
       await page.waitForFunction(() => document.title === 'shot ready' || document.title === 'failed', null, { timeout: 280000, polling: 500 }).catch(() => log.push('timeout'));
       if ((await page.title()) !== 'shot ready') failed++;
       const file = `${out}/${cam}-${t}${orbit ? `-${orbit}` : ''}.png`;

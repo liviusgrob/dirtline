@@ -1,4 +1,4 @@
-// ?bench=1: eight cars drive for 30 seconds, then the results stand on the
+// ?bench=1: the first 30 seconds of a race with eight cars, then the results stand on the
 // screen, ready to copy.
 
 import { CAMERA_LABEL, type CameraName } from '../render/cameras.ts';

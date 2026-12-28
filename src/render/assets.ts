@@ -10,7 +10,7 @@ import { KTX2Loader } from 'three/examples/jsm/loaders/KTX2Loader.js';
 import { MeshoptDecoder } from 'three/examples/jsm/libs/meshopt_decoder.module.js';
 import type { SkyInfo } from './look.ts';
 
-export const GROUND_LAYERS = ['gravelly_sand', 'dry_ground_rocks', 'brown_mud_dry', 'grass_path_2', 'withered_grass', 'sparse_grass'] as const;
+export const GROUND_LAYERS = ['gravelly_sand', 'dry_ground_rocks', 'brown_mud_dry', 'grass_path_2', 'withered_grass', 'sparse_grass', 'asphalt_track'] as const;
 
 export interface Assets {
   groundA: Texture;
@@ -33,7 +33,7 @@ export interface Assets {
 export async function loadAssets(renderer: WebGLRenderer, progress: (share: number) => void, anisotropy: number): Promise<Assets> {
   const base = `${import.meta.env.BASE_URL}assets/`;
   const manager = new LoadingManager();
-  const expected = 28;
+  const expected = 30;
   let done = 0;
   manager.itemEnd = ((end) => (url: string) => { end.call(manager, url); done++; progress(Math.min(1, done / expected)); })(manager.itemEnd);
 

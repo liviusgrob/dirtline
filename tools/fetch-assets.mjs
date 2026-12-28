@@ -16,7 +16,7 @@ async function save(url, file) {
   console.log(file, (fs.statSync(to).size / 1e6).toFixed(1), 'MB');
 }
 
-const GROUND = ['gravelly_sand', 'dry_ground_rocks', 'brown_mud_dry', 'grass_path_2', 'withered_grass', 'sparse_grass'];
+const GROUND = ['gravelly_sand', 'dry_ground_rocks', 'brown_mud_dry', 'grass_path_2', 'withered_grass', 'sparse_grass', 'asphalt_track'];
 const MODELS = [
   ['old_tyre', '1k'], ['concrete_road_barrier', '1k'], ['grass_medium_01', '1k'], ['grass_medium_02', '1k'], ['grass_bermuda_01', '1k'],
   ['shrub_03', '1k'], ['weed_plant_02', '1k'], ['rock_moss_set_01', '1k'], ['namaqualand_stones_01', '1k'],

@@ -15,13 +15,13 @@ const text = loading.querySelector('p')!;
 start(document.getElementById('view') as HTMLCanvasElement, document.getElementById('ui')!, {
   shot,
   seed: number('seed', 1),
-  time: Math.min(300, number('t', 6)),
+  time: Math.max(-3, Math.min(400, number('t', 6))),
   camera: CAMERAS.includes(cam as CameraName) ? (cam as CameraName) : 'chase',
   // The test runs on fixed `medium` unless told otherwise: results stay comparable.
   quality: QUALITIES.includes(wanted as Quality) ? (wanted as Quality) : shot ? 'high' : bench ? 'medium' : savedQuality(),
   auto: q.get('auto') === '1',
   bench,
-  cars: bench ? 8 : shot ? Math.min(8, Math.max(1, Math.round(number('cars', 1)))) : 1,
+  place: Math.min(8, Math.max(1, Math.round(number('place', 2)))),
   orbit: q.get('orbit')?.split(',').map(Number) ?? null,
 }, (share, message) => {
   bar.style.transform = `scaleX(${share})`;

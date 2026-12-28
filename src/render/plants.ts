@@ -9,6 +9,7 @@ import { clamp, lerp, smoothstep } from '../sim/math.ts';
 import { fbm2, makeRng, noise2, type Rng } from '../sim/rng.ts';
 import type { Track } from '../sim/track.ts';
 import type { Fields, Thing } from './field.ts';
+import { toLens } from './cameras.ts';
 import { dryness, visualHeight } from './ground.ts';
 import type { Lighting, ShaderPatch } from './lighting.ts';
 
@@ -173,6 +174,7 @@ export function treeSpots(track: Track, seed: number, sun: { x: number; z: numbe
   const rnd = makeRng(seed * 31 + 5);
   const out: TreeSpot[] = [];
   const cell = 5.2;
+  const lens = toLens(track);
   const { minX, maxX, minZ, maxZ } = track.bounds;
   for (let gx = minX + 4; gx < maxX - 4; gx += cell) {
     for (let gz = minZ + 4; gz < maxZ - 4; gz += cell) {
@@ -183,7 +185,7 @@ export function treeSpots(track: Track, seed: number, sun: { x: number; z: numbe
       const yaw = rnd() * 6.28;
       const pick = rnd();
       const at = track.locate(x, z);
-      if (at.edge < 11) continue;
+      if (at.edge < 11 || lens(x, z) < 9) continue;
       const wood = fbm2(x / 48, z / 48, 3, 90);
       // Forest closes in with distance; near the track only groups and single trees.
       let density = smoothstep(0.12, 0.42, wood) * smoothstep(12, 26, at.edge) * 0.55 + smoothstep(48, 74, at.edge) * 0.95;
@@ -252,6 +254,7 @@ export class Plants {
     const q = new Quaternion();
     const turn = new Quaternion();
     const rnd2 = makeRng(978);
+    const lens = toLens(track);
     for (let gx = minX; gx < maxX; gx += size) {
       for (let gz = minZ; gz < maxZ; gz += size) {
         const x = gx + rnd() * 0.6;
@@ -260,7 +263,7 @@ export class Plants {
         const yaw = rnd() * 6.28;
         const vary = rnd();
         const at = track.locate(x, z);
-        if (at.edge < 0.9 || at.edge > 40) continue;
+        if (at.edge < 0.9 || at.edge > 40 || lens(x, z) < 2.5) continue;
         // Bare near the track, dense in the meadow, thinner far away where the texture is enough.
         const bare = noise2(x / 5, z / 5, 33) * 0.35;
         const cover = smoothstep(0.9, 4.6, at.edge + bare * 4) * (1 - 0.72 * smoothstep(14, 36, at.edge));
@@ -285,11 +288,12 @@ export class Plants {
 
   private details(track: Track, lighting: Lighting, fields: Fields, models: { shrub: GLTF; dryGrass: GLTF }, density: number): void {
     const rnd = makeRng(1234);
+    const lens = toLens(track);
     const { minX, maxX, minZ, maxZ } = track.bounds;
     const sets: [GLTF, number, number, number, number, number, string, number[]][] = [
       // model, tries, min edge, max edge, scale from, scale to, shader key
-      [models.shrub, 1500 * density, 4, 40, 2.2, 5.2, 'shrub', [13, 36, 160]],
-      [models.dryGrass, 5200 * density, 1.2, 16, 0.9, 2.1, 'drygrass', [9, 24, 85]],
+      [models.shrub, (1500 * density * track.length) / 330, 4, 40, 2.2, 5.2, 'shrub', [10, 28, 130]],
+      [models.dryGrass, (5200 * density * track.length) / 330, 1.2, 16, 0.9, 2.1, 'drygrass', [7, 18, 70]],
     ];
     for (const [gltf, tries, lo, hi, s0, s1, key, reach] of sets) {
       const all: Mesh[] = [];
@@ -306,7 +310,7 @@ export class Plants {
         const p = track.position(s, side * (track.sample(track.width, s) + lerp(lo, hi, rnd() ** 1.6)));
         if (p.x < minX || p.x > maxX || p.z < minZ || p.z > maxZ) continue;
         const at = track.locate(p.x, p.z);
-        if (at.edge < lo || noise2(p.x / 7, p.z / 7, key.length) < -0.1) continue;
+        if (at.edge < lo || noise2(p.x / 7, p.z / 7, key.length) < -0.1 || lens(p.x, p.z) < (key === 'shrub' ? 13 : 7)) continue;
         const k = lerp(s0, s1, rnd());
         const mesh = Math.floor(rnd() * meshes.length);
         const m = new Matrix4().compose(new Vector3(p.x, visualHeight(track, p.x, p.z, at) - 0.02, p.z), new Quaternion().setFromAxisAngle(UP, rnd() * 6.28), new Vector3(k, k * (0.8 + 0.4 * rnd()), k));

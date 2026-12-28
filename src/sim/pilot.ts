@@ -138,6 +138,7 @@ export class Pilot {
         if (score > lead) { lead = score; best = o.index; }
       }
       if (this.yieldTo < 0) this.yieldTo = best;
+      if (this.yieldTo < 0) { this.lane = 'ideal'; return; }
       this.lane = race.entries[this.yieldTo]!.at.d > e.at.d ? 'left' : 'right';
       this.hold = 1;
       return;

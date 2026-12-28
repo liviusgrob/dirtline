@@ -275,7 +275,7 @@ function rle(px, w, h) {
   return Buffer.concat(out);
 }
 
-const GROUND = ['gravelly_sand', 'dry_ground_rocks', 'brown_mud_dry', 'grass_path_2', 'withered_grass', 'sparse_grass'];
+const GROUND = ['gravelly_sand', 'dry_ground_rocks', 'brown_mud_dry', 'grass_path_2', 'withered_grass', 'sparse_grass', 'asphalt_track'];
 const jobs = [...GROUND.map((g) => `ground:${g}`), 'plants', 'sky'];
 const job = process.argv[2];
 if (job) {

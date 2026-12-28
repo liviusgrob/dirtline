@@ -1,13 +1,15 @@
 // Puts simulation, picture and controls together.
 
 import { SMAAPreset } from 'postprocessing';
-import { PCFShadowMap, PerspectiveCamera, Quaternion, Scene, Vector3, WebGLRenderer, type Object3D } from 'three';
-import type { CarInput, CarState } from './sim/car.ts';
-import { obstaclesFrom, stageItems } from './sim/layout.ts';
+import { Matrix4, PCFShadowMap, PerspectiveCamera, Quaternion, Scene, Vector3, WebGLRenderer, type Object3D } from 'three';
+import { NEUTRAL, type CarInput, type CarState, type Damage } from './sim/car.ts';
+import { ghostAt, Recorder, type GhostLap } from './sim/ghost.ts';
+import { circuitItems, obstaclesFrom } from './sim/layout.ts';
 import { lerp } from './sim/math.ts';
-import { Parade } from './sim/parade.ts';
-import { DT, initPhysics, Sim } from './sim/sim.ts';
-import { STAGE_ONE, Track } from './sim/track.ts';
+import { RACERS, type Difficulty } from './sim/racers.ts';
+import { Race } from './sim/race.ts';
+import { DT, initPhysics } from './sim/sim.ts';
+import { RALLYCROSS, Track } from './sim/track.ts';
 import { applyTuning, defaultTuning } from './sim/tuning.ts';
 import { loadAssets } from './render/assets.ts';
 import { CAMERAS, CAMERA_LABEL, CameraRig, type CameraName } from './render/cameras.ts';
@@ -25,7 +27,8 @@ import { Props } from './render/props.ts';
 import { AutoResolution, GpuClock } from './render/resolution.ts';
 import { Bench } from './ui/bench.ts';
 import { Input, type Action } from './ui/input.ts';
-import { Hud, PauseMenu, Stats, TuningMenu } from './ui/hud.ts';
+import { PauseMenu, Stats, TuningMenu } from './ui/hud.ts';
+import { RaceHud, ResultPanel, StartMenu, walk } from './ui/raceui.ts';
 
 export const QUALITIES = ['auto', 'low', 'medium', 'high'] as const;
 /** `auto` is the picture of `medium` with a resolution that follows the frame rate. */
@@ -52,10 +55,10 @@ export interface Options {
   camera: CameraName;
   quality: Quality;
   auto: boolean;
-  /** Performance test: eight cars for 30 seconds. */
+  /** Performance test: the first 30 seconds of a race. */
   bench: boolean;
-  /** Photo mode and test only. */
-  cars: number;
+  /** Photo mode: place in the race of the car to look at. */
+  place: number;
   /** Photo mode only: look at the car from yaw°, pitch°, distance m, field of view°. */
   orbit: number[] | null;
 }
@@ -89,7 +92,7 @@ function assign(to: CarState, from: CarState): void {
   to.position = position; to.rotation = rotation; to.velocity = velocity; to.angular = angular; to.wheels = wheels;
 }
 
-const qa = new Quaternion(), qb = new Quaternion();
+const qa = new Quaternion(), qb = new Quaternion(), ONE = new Vector3(1, 1, 1);
 
 /** The state between two steps. */
 function blend(out: CarState, a: CarState, b: CarState, t: number): void {
@@ -127,16 +130,20 @@ export async function start(canvas: HTMLCanvasElement, ui: HTMLElement, options:
   progress(0.75, 'Building the stage');
   await new Promise((r) => setTimeout(r, 20));
 
-  const track = new Track(STAGE_ONE);
-  const items = stageItems(track);
-  const trees = treeSpots(track, options.seed, sunDirection(assets.skyInfo));
+  const track = new Track(RALLYCROSS);
+  const items = circuitItems(track);
+  const trees = treeSpots(track, 1, sunDirection(assets.skyInfo));
+  const obstacles = obstaclesFrom(items, trees, track);
   const tuning = defaultTuning();
   const assists = { steering: store.get('steering') !== 'off', stability: store.get('stability') !== 'off' };
   if (!options.shot) {
     try { applyTuning(tuning, JSON.parse(store.get('tuning') ?? '{}') as Record<string, unknown>); } catch { /* damaged entry: defaults */ }
   } else assists.steering = assists.stability = true;
-  const sim = new Sim({ track, tuning, assists, obstacles: obstaclesFrom(items, trees, track), cars: options.cars });
-  const parade = options.cars > 1 ? new Parade(sim) : null;
+  /** Counts up with every race, so no two in a row are the same. */
+  let seed = options.shot || options.bench ? options.seed : options.seed + (Number(store.get('races') ?? 0) || 0);
+  const makeRace = (player: number | null, difficulty: Difficulty): Race => new Race({ track, seed, player, difficulty, tuning, obstacles, assists: player === null ? { steering: true, stability: true } : assists });
+  let race = makeRace(null, 'hard');
+  const count = RACERS.length;
 
   const scene = new Scene();
   const camera = new PerspectiveCamera(60, size()[0] / size()[1], 0.12, 1000);
@@ -147,10 +154,12 @@ export async function start(canvas: HTMLCanvasElement, ui: HTMLElement, options:
   const fields = new Fields(level.detail);
   scene.add(new Plants(track, lighting, fields, trees, assets, assets, { grass: level.grass }).group);
   scene.add(new Props(track, lighting, fields, items, assets, level.stones).group);
-  const fleet = new Fleet(assets.car, sim.car.spec, LIVERIES, lighting, noise, options.cars, renderer);
+  const fleet = new Fleet(assets.car, race.sim.car.spec, LIVERIES, lighting, noise, count, renderer);
   scene.add(fleet.group);
-  const hero = fleet.cars[0]!;
-  const effects = new Effects(track, lighting, noise, assets.stones, options.seed, level.dust, options.cars);
+  const wheelWidth = race.sim.car.spec.wheelWidth;
+  /** The car the cameras belong to. */
+  let hero = fleet.cars[0]!;
+  const effects = new Effects(track, lighting, noise, assets.stones, options.seed, level.dust, count);
   scene.add(effects.group);
   const rig = new CameraRig(camera, track);
   rig.set(options.camera);
@@ -164,10 +173,12 @@ export async function start(canvas: HTMLCanvasElement, ui: HTMLElement, options:
   };
 
   const focus = new Vector3();
-  const place = (states: CarState[]): void => states.forEach((s, i) => fleet.cars[i]!.update(s, sim.cars[i]!.hardPointY, track));
+  const near = (states: CarState[]): CarState[] => states.filter((_, i) => !race.entries[i]!.gone);
+  const place = (states: CarState[]): void => states.forEach((s, i) => { const v = fleet.cars[i]!; v.gone = race.entries[i]!.gone; if (!v.gone) v.update(s, race.sim.cars[i]!.hardPointY, track, race.sim.cars[i]!.damage); });
+  let ghost: Matrix4 | null = null;
   const draw = (states: CarState[], dt: number, shutter: number): void => {
     place(states);
-    rig.update(states[0]!, hero, dt);
+    rig.update(states[hero.index]!, hero, dt);
     if (options.orbit) {
       const [yaw = 0, pitch = 10, dist = 6, fov = 40] = options.orbit;
       const a = yaw * Math.PI / 180, b = pitch * Math.PI / 180;
@@ -180,9 +191,9 @@ export async function start(canvas: HTMLCanvasElement, ui: HTMLElement, options:
     }
     lighting.update(camera);
     fields.update(camera, lighting.shadows);
-    fleet.update(camera, fields.frustum, lighting.shadows, hero, rig.inside && !options.orbit, dt);
+    fleet.update(camera, fields.frustum, lighting.shadows, hero, rig.inside && !options.orbit, dt, ghost);
     ground.update(camera, level.detail);
-    effects.render(camera);
+    effects.render(camera, near(states));
     renderer.info.reset();
     post.render(fleet.cars, shutter);
   };
@@ -190,31 +201,35 @@ export async function start(canvas: HTMLCanvasElement, ui: HTMLElement, options:
   const debug = {
     /** True once the cars are free to move. */
     started: false,
-    sim, camera, rig, scene, renderer, fleet, hero, post, sheets: LIVERIES,
-    draw: () => draw(sim.cars.map((c) => c.state), 0, 0.5),
+    get race() { return race; }, get sim() { return race.sim; }, get hero() { return hero; }, camera, rig, scene, effects, renderer, fleet, post, sheets: LIVERIES,
+    draw: () => draw(race.sim.cars.map((c) => c.state), 0, 0.5),
     /** Photo mode: lets time pass without drawing. */
     run: (_seconds: number): void => {},
   };
   (window as unknown as { dirtline: typeof debug }).dirtline = debug;
 
-  const dirty = (): void => { for (const c of fleet.cars) c.dirt = Math.min(0.95, c.dirt + 0.00006 * Math.min(1, Math.abs(sim.cars[c.index]!.state.speed) / 15) * (options.shot ? 2 : 1)); };
+  for (const c of fleet.cars) c.dirt = 0.3;
+  const damages = (): Damage[] => race.sim.cars.map((c) => c.damage);
+  const dirty = (): void => { for (const c of fleet.cars) c.dirt = Math.min(0.95, c.dirt + 0.00006 * Math.min(1, Math.abs(race.sim.cars[c.index]!.state.speed) / 15)); };
 
   // ---- Photo mode: run the simulation to time t, render exactly one picture.
   if (options.shot) {
-    const states = sim.cars.map((c) => c.state);
+    const states = race.sim.cars.map((c) => c.state);
     const run = (seconds: number): void => {
       const ticks = Math.max(2, Math.round(seconds / DT));
       for (let i = 0; i < ticks; i++) {
-        if (parade) { parade.step(); for (const m of parade.moved) effects.jumped(m); } else sim.step(sim.autoInput());
-        effects.step(states, sim.car.spec.wheelWidth, DT);
-        wind.value += DT;
+        race.step();
         dirty();
+        // Marks and dust of the last seconds are all that is left to see.
+        if (i > ticks - 900) { effects.step(states, wheelWidth, DT, damages()); wind.value += DT; }
+        if (i === ticks - 200) hero = fleet.cars[race.order[Math.min(options.place, count) - 1]!]!;
         // The camera needs its run-up too: lag, zoom and the previous frame for the blur.
-        if (i > ticks - 200) { if (parade?.moved.includes(0)) rig.set(rig.mode); place(states); rig.update(states[0]!, hero, DT); }
+        if (i > ticks - 200) { place(states); rig.update(states[hero.index]!, hero, DT); }
         if (i === ticks - 2) post.remember(fleet.cars);
       }
     };
-    run(options.time);
+    hero = fleet.cars[race.order[Math.min(options.place, count) - 1]!]!;
+    run(options.time - race.time);
     debug.run = run;
     if (rig.cut) post.cut();
     draw(states, 0, 0.5);
@@ -226,7 +241,7 @@ export async function start(canvas: HTMLCanvasElement, ui: HTMLElement, options:
   // ---- Every shader, buffer and picture is made now, not in the middle of a bend.
   const warmUp = async (states: CarState[]): Promise<void> => {
     place(states);
-    rig.update(states[0]!, hero, DT);
+    rig.update(states[hero.index]!, hero, DT);
     lighting.update(camera);
     const hidden: Object3D[] = [];
     fields.warm();
@@ -258,14 +273,26 @@ export async function start(canvas: HTMLCanvasElement, ui: HTMLElement, options:
   // ---- Playing.
   let auto = options.auto;
   let paused = false;
-  const previous = sim.cars.map((c) => copyState(c.state));
-  const current = sim.cars.map((c) => copyState(c.state));
-  const shown = sim.cars.map((c) => copyState(c.state));
+  /** Index of the car a person drives, or null while watching. */
+  let me: number | null = null;
+  /** The start menu is open over a race that runs by itself. */
+  let choosing = !options.bench;
+  let done = false;
+  let after = 0;
+  const previous = race.sim.cars.map((c) => copyState(c.state));
+  const current = race.sim.cars.map((c) => copyState(c.state));
+  const shown = race.sim.cars.map((c) => copyState(c.state));
   let owed = 0;
   let last = performance.now();
-  let settle = 0;
-  const hud = new Hud(ui);
+  const hud = new RaceHud(ui, LIVERIES.map((l) => (l.base === '#26282b' ? l.second : l.base)));
   hud.root.hidden = options.bench;
+  const recorder = new Recorder();
+  let best: GhostLap | null = null;
+  try { best = JSON.parse(store.get('ghost.rallycross') ?? 'null') as GhostLap | null; } catch { /* damaged entry: no ghost */ }
+  let showGhost = store.get('ghost') !== 'off';
+  const ghostPlace = { p: [0, 0, 0], q: [0, 0, 0, 1] };
+  const ghostMatrix = new Matrix4();
+  let seen = 0;
   const clock = new GpuClock(renderer);
   const arrived: number[] = [];
   let cpu = 0;
@@ -286,30 +313,81 @@ export async function start(canvas: HTMLCanvasElement, ui: HTMLElement, options:
     url.searchParams.delete('q');
     location.href = url.href;
   };
-  const snap = (): void => { sim.cars.forEach((c, i) => { assign(previous[i]!, c.state); assign(current[i]!, c.state); }); rig.set(rig.mode); effects.clear(); post.cut(); };
-  const restart = (): void => { sim.reset(); snap(); setPause(false); };
-  const setPause = (on: boolean): void => { paused = on; menu.toggle(on); if (!on) { last = performance.now(); stats.restart(); } };
+  const snap = (i: number): void => { const c = race.sim.cars[i]!.state; assign(previous[i]!, c); assign(current[i]!, c); effects.jumped(i); if (i === hero.index) { rig.set(rig.mode); post.cut(); } };
+  const follow = (i: number): void => { if (hero === fleet.cars[i]) return; hero = fleet.cars[i]!; rig.set(rig.mode); post.cut(); };
+  const begin = (player: number | null, difficulty: Difficulty): void => {
+    seed++;
+    store.set('races', String(seed - options.seed));
+    const old = race;
+    me = player;
+    race = makeRace(player, difficulty);
+    race.autopilot = auto;
+    old.sim.world.free();
+    done = false;
+    told = false;
+    after = 0;
+    seen = 0;
+    ghost = null;
+    recorder.begin(false);
+    for (const c of fleet.cars) c.dirt = 0.3;
+    effects.clear();
+    hero = fleet.cars[player ?? race.order[0]!]!;
+    race.sim.cars.forEach((_, i) => snap(i));
+    rig.set(player === null ? 'track' : rig.mode === 'track' ? 'chase' : rig.mode);
+    post.cut();
+    choosing = false;
+    start.toggle(false);
+    result.close();
+    input.menu = false;
+    setPause(false);
+  };
+  const toMenu = (): void => { auto = false; begin(null, 'hard'); choosing = true; start.toggle(true); input.menu = true; };
+  const again = (): void => begin(me, start.difficulty);
+  const result = new ResultPanel(ui);
+  const start = new StartMenu(ui, race.laps, (store.get('level') as Difficulty | null) ?? 'medium', (d) => { begin(0, d); hud.say('W A S D or arrows, Space handbrake, C camera, R reset', 6); }, () => { begin(null, 'hard'); hud.say('C changes the camera, arrow up and down the driver', 5); }, (d) => store.set('level', d));
+  start.toggle(choosing);
+  const setPause = (on: boolean): void => { paused = on; menu.toggle(on); input.menu = on || choosing || done; if (!on) { last = performance.now(); stats.restart(); } };
   const menu = new PauseMenu(ui, [
     { label: 'Continue', run: () => setPause(false) },
-    { label: 'Restart run', run: restart },
+    { label: 'Restart race', run: () => again() },
+    { label: 'Leave race', run: () => toMenu() },
     { label: 'Steering help', run: () => flip('steering', 'Steering help'), state: () => (assists.steering ? 'on' : 'off') },
     { label: 'Stability help', run: () => flip('stability', 'Stability help'), state: () => (assists.stability ? 'on' : 'off') },
+    { label: 'Ghost of the best lap', run: () => ghostOn(), state: () => (showGhost ? 'on' : 'off') },
     { label: 'Picture quality', run: nextQuality, state: () => `${savedQuality()} (reloads)` },
   ]);
+  const ghostOn = (): void => { showGhost = !showGhost; store.set('ghost', showGhost ? 'on' : 'off'); hud.say(`Ghost ${showGhost ? 'on' : 'off'}`); };
+  const drivers = (by: number): void => {
+    const open = race.order.filter((i) => !race.entries[i]!.gone);
+    const i = open[(open.indexOf(hero.index) + by + open.length) % open.length]!;
+    follow(i);
+    picked = 12;
+    hud.say(`${race.entries[i]!.racer.name}, ${race.entries[i]!.racer.style.toLowerCase()}`, 3);
+  };
+  /** Seconds a viewer's own choice of driver stays. */
+  let picked = 0;
   const act = (a: Action): void => {
-    if (a === 'pause') setPause(!paused);
+    const open = paused ? menu.panel : done ? result.panel : choosing ? start.panel : null;
+    if (open && (a === 'up' || a === 'down')) walk(open, a === 'up' ? -1 : 1);
+    else if (a === 'confirm') { if (open && document.activeElement instanceof HTMLButtonElement) document.activeElement.click(); }
+    else if (a === 'pause') { if (!choosing && !done) setPause(!paused); }
     else if (a === 'stats') stats.toggle();
     else if (a === 'tuning') tune.toggle();
     else if (paused) return;
     else if (a === 'camera') { rig.set(CAMERAS[(CAMERAS.indexOf(rig.mode) + 1) % CAMERAS.length]!); post.cut(); hud.say(CAMERA_LABEL[rig.mode]); }
-    else if (a === 'reset') { if (sim.running) { sim.recover(); snap(); } else restart(); }
-    else if (a === 'auto') { auto = !auto; hud.say(auto ? 'Autopilot drives' : 'You drive'); }
+    else if (a === 'up' || a === 'down') { if (me === null) drivers(a === 'up' ? -1 : 1); }
+    else if (me === null) return;
+    else if (a === 'reset') { race.recover(me); snap(me); }
+    else if (a === 'ghost') ghostOn();
+    else if (a === 'auto') { auto = race.autopilot = !auto; if (auto) recorder.spoil(); hud.say(auto ? 'Autopilot drives' : 'You drive'); }
     else if (a === 'steerHelp') flip('steering', 'Steering help');
     else if (a === 'stability') flip('stability', 'Stability help');
   };
   const input = new Input(act);
+  input.menu = choosing;
   window.addEventListener('resize', resize);
 
+  if (options.bench) { while (race.phase === 'grid') race.step(); hero = fleet.cars[race.order[4]!]!; race.sim.cars.forEach((_, i) => snap(i)); }
   progress(0.85, 'Preparing the graphics');
   await new Promise((r) => setTimeout(r, 20));
   await warmUp(current);
@@ -321,6 +399,43 @@ export async function start(canvas: HTMLCanvasElement, ui: HTMLElement, options:
   const gate = new StartGate(uncover);
   let waiting = 0;
 
+  let told = false;
+  const finish = (): void => {
+    done = true;
+    told = race.over;
+    result.open(race, me, [
+      { label: me === null ? 'Next race' : 'Race again', run: again },
+      { label: 'Main menu', run: toMenu },
+    ]);
+    input.menu = true;
+  };
+  /** Watching: the closest fight near the front. */
+  const battle = (): number => {
+    const run = race.order.map((i) => race.entries[i]!).filter((e) => e.out === null && e.finished === null);
+    if (run.length < 2) return run[0]?.index ?? race.order[0]!;
+    let pick = run[1]!, score = Infinity;
+    for (let k = 1; k < run.length; k++) { const v = run[k - 1]!.total - run[k]!.total + 4 * k; if (v < score) { score = v; pick = run[k]!; } }
+    return pick.index;
+  };
+  /** What has happened since the last tick. */
+  const news = (): void => {
+    for (; seen < race.events.length; seen++) {
+      const n = race.events[seen]!;
+      if (!('car' in n)) continue;
+      if (n.car !== me) continue;
+      if (n.type === 'lap') {
+        const lap = recorder.finish(n.time);
+        const record = lap !== null && (best === null || n.time < best.time);
+        if (record) { best = lap; store.set('ghost.rallycross', JSON.stringify(best)); }
+        hud.say(record ? `New record  ${n.time.toFixed(2)} s` : `Lap ${n.lap}  ${n.time.toFixed(2)} s`, 2.6);
+        recorder.begin(!auto);
+      } else if (n.type === 'joker') hud.say('Joker lap done', 2);
+      else if (n.type === 'out') hud.say(`Out of the race: ${n.reason.toLowerCase()}`, 3);
+    }
+    const e = me === null ? null : race.entries[me]!;
+    if (e && e.lap === 1 && race.time - e.lapStart < DT * 1.5) recorder.begin(!auto);
+  };
+
   const tick = (now: number): void => {
     requestAnimationFrame(tick);
     const ms = now - last;
@@ -330,7 +445,7 @@ export async function start(canvas: HTMLCanvasElement, ui: HTMLElement, options:
     const began = performance.now();
     if (!gate.open) {
       dynamic?.frame(ms, arrived, clock.available);
-      if (gate.frame(ms)) { rig.set(options.camera); post.cut(); debug.started = true; if (bench) bench.waited = gate; owed = 0; } else {
+      if (gate.frame(ms)) { rig.set(options.bench ? options.camera : 'track'); post.cut(); debug.started = true; if (bench) bench.waited = gate; owed = 0; } else {
         // Every camera has its turn, so nothing is drawn for the first time in the race.
         if (++waiting % 6 === 0) { rig.set(CAMERAS[(waiting / 6) % CAMERAS.length]!); post.cut(); }
         arrived.length = 0;
@@ -349,35 +464,47 @@ export async function start(canvas: HTMLCanvasElement, ui: HTMLElement, options:
       for (let i = 0; i < current.length; i++) assign(previous[i]!, current[i]!);
       wind.value += DT;
       dirty();
-      if (parade) {
-        parade.step();
-        sim.cars.forEach((c, i) => assign(current[i]!, c.state));
-        for (const m of parade.moved) { assign(previous[m]!, current[m]!); effects.jumped(m); if (m === 0) { rig.set(rig.mode); post.cut(); } }
-        effects.step(current, sim.car.spec.wheelWidth, DT);
-        continue;
+      const player: CarInput = me === null ? NEUTRAL : input.read();
+      if (auto && me !== null && (player.throttle > 0.2 || player.brake > 0.2 || player.steer !== 0)) { auto = race.autopilot = false; hud.say('You drive'); }
+      race.step(player);
+      race.sim.cars.forEach((c, i) => assign(current[i]!, c.state));
+      effects.step(current, wheelWidth, DT, damages());
+      if (bench) continue;
+      news();
+      if (me !== null) {
+        const state = current[me]!;
+        const e = race.entries[me]!;
+        if (race.phase === 'race' && e.finished === null && e.lap > 0) recorder.sample(state, race.time - e.lapStart);
+        if (state.impact > 0.25) input.rumble(Math.min(1, state.impact * 0.5), 180);
+        else if (state.wheels.some((w) => w.contact && Math.hypot(w.slipLong, w.slipSide) > 5)) input.rumble(0.12, 90);
+        // The result comes a moment after the finish; the others drive on behind it.
+        if (!done && (e.finished !== null || e.out !== null) && (after += DT) > 3.5) finish();
+        else if (done && race.over && !told) finish();
+      } else {
+        if ((picked -= DT) <= 0) { picked = 6; follow(battle()); }
+        if (!done && race.over && (after += DT) > 3) { if (choosing) toMenu(); else finish(); }
       }
-      const player: CarInput = input.read();
-      if (auto && (player.throttle > 0.2 || player.brake > 0.2 || player.steer !== 0)) { auto = false; hud.say('You drive'); }
-      if (player.throttle > 0) hud.hideHint();
-      const wasRunning = sim.running;
-      const state = sim.step(auto ? sim.autoInput() : player);
-      assign(current[0]!, state);
-      effects.step(current, sim.car.spec.wheelWidth, DT);
-      if (state.impact > 0.25) input.rumble(Math.min(1, state.impact * 0.5), 180);
-      else if (state.wheels.some((w) => w.contact && Math.hypot(w.slipLong, w.slipSide) > 5)) input.rumble(0.12, 90);
-      if (wasRunning && !sim.running && sim.lastRun !== null) hud.say(sim.lastRun === sim.bestRun ? `Best run  ${sim.lastRun.toFixed(2)} s` : `${sim.lastRun.toFixed(2)} s`);
-      // The autopilot starts again after it has stopped behind the finish.
-      settle = auto && !sim.running && sim.lastRun !== null && Math.abs(state.speed) < 0.4 ? settle + DT : 0;
-      if (settle > 2.5) { settle = 0; sim.reset(); snap(); }
     }
     if (bench && bench.camera !== rig.mode) { rig.set(bench.camera); post.cut(); }
     for (let i = 0; i < shown.length; i++) blend(shown[i]!, previous[i]!, current[i]!, owed / DT);
+    ghost = null;
+    if (best && showGhost && me !== null && race.phase === 'race') {
+      const e = race.entries[me]!;
+      if (e.lap > 0 && e.finished === null && e.out === null && ghostAt(best, race.time - e.lapStart, ghostPlace)) {
+        qa.fromArray(ghostPlace.q);
+        ghost = ghostMatrix.compose(focus.fromArray(ghostPlace.p), qa, ONE);
+      }
+    }
     arrived.length = 0;
     if (dynamic || bench || stats.shown) clock.begin();
     draw(shown, Math.min(ms / 1000, 0.05), Math.min(0.5, (0.5 * 16.7) / Math.max(ms, 4)));
     clock.end(arrived);
-    const me = current[0]!;
-    if (!bench) hud.update({ speed: me.speed, gear: me.gear, rpm: me.rpm, maxRpm: sim.car.spec.maxRpm, time: sim.runTime, running: sim.running, last: sim.lastRun, best: sim.bestRun, auto, camera: rig.mode });
+    if (!bench) {
+      const c = me === null ? null : current[me]!;
+      const e = me === null ? null : race.entries[me]!;
+      const joker = e && e.jokerLap === null && e.finished === null && e.lap === race.laps ? 'JOKER LAP NOW: keep left before turn 5' : '';
+      hud.update(race, me ?? hero.index, c && !done ? { speed: c.speed, gear: c.gear, rpm: c.rpm, maxRpm: race.sim.car.spec.maxRpm } : null, best?.time ?? null, choosing ? '' : auto && me !== null ? 'Autopilot, press P to drive' : joker, ms / 1000);
+    }
     cpu = performance.now() - began;
     bench?.frame(ms, cpu, arrived, renderer.info.render.calls, renderer.info.render.triangles);
   };

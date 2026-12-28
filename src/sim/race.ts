@@ -31,6 +31,8 @@ export interface Entry {
   /** Lap in which the joker lane was taken. */
   jokerLap: number | null;
   finished: number | null;
+  /** When this car passed every tenth metre, for the gaps. */
+  passed: number[];
   /** Seconds added to the finish time. */
   penalty: number;
   out: string | null;
@@ -87,7 +89,8 @@ export class Race {
   time: number;
   /** Lights that are on, 0..3; all go out at the start. */
   lights = 0;
-  /** Counts the race to its end when a player has finished early. */
+  /** The AI drives the car of the player. */
+  autopilot = false;
   private readonly rng: Rng;
   private readonly inputs: CarInput[] = [];
   private readonly touching = new Map<string, { until: number; sum: number; event: RaceEvent & { type: 'contact' } | null }>();
@@ -121,7 +124,7 @@ export class Race {
       const at = this.track.locate(p.x, p.z);
       const r = this.rng();
       this.entries.push({
-        racer, index: i, at, total: this.track.ahead(this.track.def.startAt, at.s), along: 0, across: 0, position: slot + 1, lap: 0, lapStart: 0, laps: [], best: null,
+        racer: i === this.player ? { ...racer, name: 'You', short: 'YOU' } : racer, index: i, at, total: this.track.ahead(this.track.def.startAt, at.s), along: 0, across: 0, position: slot + 1, lap: 0, lapStart: 0, laps: [], passed: [], best: null,
         jokerLap: null, finished: null, penalty: 0, out: null, outAt: 0, gone: false, lost: false, hurt: 0,
         failure: i !== this.player && r < 0.055 ? { at: (0.12 + 0.8 * this.rng()) * this.laps * this.track.length, kind: this.rng() < 0.6 ? 'engine' : 'puncture' } : null,
       });
@@ -129,7 +132,7 @@ export class Race {
       const form = (this.rng() - 0.5) * 0.028;
       const pace = clamp(racer.pace + form + level.pace, 0.6, 0.985);
       Object.assign(this.sim.cars[i]!.damage, undamaged());
-      this.pilots.push(new Pilot(this, i, new Driver(this.track, this.sim.tuning, pace), {
+      this.pilots.push(new Pilot(this, i, new Driver(this.track, this.sim.tuning, pace).prepare(), {
         aggression: racer.aggression * level.aggression, slips: racer.slips * level.slips, nerves: racer.nerves,
         reaction: racer.reaction + level.reaction + this.rng() * 0.12, joker: racer.joker,
       }, makeRng(o.seed * 104729 + i * 1301 + 5)));
@@ -149,7 +152,7 @@ export class Race {
       if (this.time >= 0) { this.phase = 'race'; this.events.push({ t: 0, type: 'go' }); }
     }
     for (let i = 0; i < sim.cars.length; i++) {
-      const own = i === this.player && this.entries[i]!.finished === null && this.entries[i]!.out === null;
+      const own = i === this.player && !this.autopilot && this.entries[i]!.finished === null && this.entries[i]!.out === null;
       let input = own ? human : this.pilots[i]!.drive();
       if (this.phase === 'grid') input = { steer: 0, throttle: own ? human.throttle : 0.5, brake: 0, handbrake: true };
       this.inputs[i] = input;
@@ -161,7 +164,9 @@ export class Race {
     this.contacts();
     this.breakdowns();
     this.rank();
-    if (this.phase === 'race' && this.entries.every((e) => e.finished !== null || e.out !== null)) { this.phase = 'done'; this.events.push({ t: this.time, type: 'done' }); }
+    const first = this.entries[this.order[0]!]!.finished;
+    // Whoever is not home 90 seconds after the winner is classified by distance.
+    if (this.phase === 'race' && (this.entries.every((e) => e.finished !== null || e.out !== null) || (first !== null && this.time > first + 90))) { this.phase = 'done'; this.events.push({ t: this.time, type: 'done' }); }
   }
 
   /** Where everyone is, laps and joker lane. */
@@ -182,6 +187,7 @@ export class Race {
       if (Math.abs(step) > 15) { e.lost = true; continue; }
       e.lost = false;
       e.total += track.ahead(here, at.s);
+      while (e.total >= e.passed.length * 10) e.passed.push(this.time);
       const joker = track.def.joker;
       if (joker && at.joker && e.jokerLap === null && Math.abs(at.d - joker.out) < joker.halfWidth && at.s > joker.from + joker.leave && at.s < joker.to - joker.join) {
         e.jokerLap = Math.max(1, e.lap);
@@ -261,6 +267,25 @@ export class Race {
     }
   }
 
+  /** Puts a car back on the road, at rest, where it left it. Not into another car. */
+  recover(car: number): void {
+    const e = this.entries[car]!;
+    if (e.out !== null || this.phase === 'grid') return;
+    const { track, sim } = this;
+    let s = e.lost ? track.wrap(track.def.startAt + e.total) : e.at.s;
+    const lane = e.at.joker && !e.lost;
+    for (let tries = 0; tries < 12; tries++, s = track.wrap(s - 6)) {
+      const line = track.sample(lane ? track.jokerLine.offset : track.line, s);
+      const p = track.position(s, line);
+      if (sim.cars.some((c, i) => i !== car && Math.hypot(c.state.position.x - p.x, c.state.position.z - p.z) < 6)) continue;
+      sim.put(car, s, line);
+      e.at = track.locate(p.x, p.z);
+      e.lost = false;
+      e.total += track.ahead(track.wrap(track.def.startAt + e.total), e.at.s);
+      return;
+    }
+  }
+
   retire(car: number, reason: string): void {
     const e = this.entries[car]!;
     if (e.out !== null || e.finished !== null) return;
@@ -319,6 +344,13 @@ export class Race {
       }
       return;
     }
+  }
+
+  /** Seconds one car is behind another: by the finish, or by when the other was at this place. */
+  gap(e: Entry, front: Entry): number {
+    if (e.finished !== null && front.finished !== null) return e.finished - front.finished;
+    const then = front.passed[Math.floor(e.total / 10)];
+    return then === undefined ? 0 : Math.max(0, this.time - then);
   }
 
   /** Result table in finishing order; retired cars last. */

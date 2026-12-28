@@ -5,12 +5,12 @@
 
 import {
   BoxGeometry, BufferAttribute, CanvasTexture, CapsuleGeometry, Color, CustomBlending, CylinderGeometry, DoubleSide, DynamicDrawUsage, Group, InstancedBufferAttribute, InstancedMesh, LatheGeometry,
-  Matrix4, Mesh, MeshPhysicalMaterial, OneFactor, OneMinusSrcAlphaFactor, PlaneGeometry, Quaternion, ShaderMaterial, Sphere, SphereGeometry, SrcAlphaFactor, SRGBColorSpace, Vector2, Vector3, ZeroFactor,
+  Matrix4, Mesh, MeshDepthMaterial, MeshPhysicalMaterial, OneFactor, OneMinusSrcAlphaFactor, PlaneGeometry, Quaternion, ShaderMaterial, Sphere, SphereGeometry, SrcAlphaFactor, SRGBColorSpace, Vector2, Vector3, ZeroFactor,
   type BufferGeometry, type Frustum, type Material, type PerspectiveCamera, type Texture, type WebGLRenderer,
 } from 'three';
 import { mergeGeometries } from 'three/examples/jsm/utils/BufferGeometryUtils.js';
 import type { GLTF } from 'three/examples/jsm/loaders/GLTFLoader.js';
-import type { CarState } from '../sim/car.ts';
+import type { CarState, Damage } from '../sim/car.ts';
 import type { CarSpec } from '../sim/cars.ts';
 import type { Track } from '../sim/track.ts';
 import { castIn } from './field.ts';
@@ -92,6 +92,10 @@ export class CarView {
   braking = false;
   steer = 0;
   state: CarState | null = null;
+  /** Dents: front, rear, left, right. */
+  readonly hurt = [0, 0, 0, 0];
+  /** Taken off the track. */
+  gone = false;
   readonly contact = new Matrix4();
   contactDark = 0;
   /** Where the car was one frame ago, for the motion blur. */
@@ -105,7 +109,8 @@ export class CarView {
   }
 
   /** `state` is already interpolated. */
-  update(state: CarState, hardPointY: number, track: Track): void {
+  update(state: CarState, hardPointY: number, track: Track, damage: Damage): void {
+    this.hurt[0] = damage.front; this.hurt[1] = damage.rear; this.hurt[2] = damage.left; this.hurt[3] = damage.right;
     this.state = state;
     const { position: at, rotation: turn } = state;
     const root = this.root;
@@ -124,6 +129,8 @@ export class CarView {
         p.set(x, y, z).applyMatrix4(root.matrixWorld);
         y += Math.max(-0.05, Math.min(0.03, track.detail(p.x, p.z, track.locate(p.x, p.z)))) * up.y;
       }
+      // A flat tyre: the rim sinks towards the ground.
+      if (damage.tyres[i]! > 0) y -= 0.05;
       const left = i % 2 === 0;
       this.wheels[i]!.makeRotationY(w.steer + (left ? 0 : Math.PI)).setPosition(x, y, z).premultiply(root.matrixWorld);
       this.spin[i] = left ? w.spin : -w.spin;
@@ -149,11 +156,14 @@ const p = new Vector3(), up = new Vector3(), n = new Vector3(), fwd = new Vector
 class Batch {
   readonly mesh: InstancedMesh;
   private readonly state: InstancedBufferAttribute;
+  private readonly hurt: InstancedBufferAttribute;
 
   constructor(name: string, geometry: BufferGeometry, material: Material, capacity: number) {
     const g = geometry.clone();
     this.state = new InstancedBufferAttribute(new Float32Array(capacity * 4), 4).setUsage(DynamicDrawUsage) as InstancedBufferAttribute;
     g.setAttribute('aState', this.state);
+    this.hurt = new InstancedBufferAttribute(new Float32Array(capacity * 4), 4).setUsage(DynamicDrawUsage) as InstancedBufferAttribute;
+    g.setAttribute('aHurt', this.hurt);
     this.mesh = new InstancedMesh(g, material, capacity);
     this.mesh.name = name;
     this.mesh.instanceMatrix.setUsage(DynamicDrawUsage);
@@ -165,18 +175,39 @@ class Batch {
 
   begin(): void { this.mesh.count = 0; }
 
-  add(m: Matrix4, a = 0, b = 0, c = 0, d = 0): void {
+  add(m: Matrix4, a = 0, b = 0, c = 0, d = 0, hurt: readonly number[] = WHOLE): void {
     const i = this.mesh.count++;
     m.toArray(this.mesh.instanceMatrix.array, i * 16);
     this.state.setXYZW(i, a, b, c, d);
+    this.hurt.setXYZW(i, hurt[0]!, hurt[1]!, hurt[2]!, hurt[3]!);
   }
 
   end(): void {
     this.mesh.visible = this.mesh.count > 0;
     this.mesh.instanceMatrix.needsUpdate = true;
     this.state.needsUpdate = true;
+    this.hurt.needsUpdate = true;
   }
 }
+
+const WHOLE = [0, 0, 0, 0] as const;
+
+/** Pushes the sheet metal in: h = front, rear, left, right. The windows stay. */
+const crumpleGlsl = /* glsl */`
+  attribute vec4 aHurt;
+  float dent;
+  vec3 crumple(vec3 p, vec4 h) {
+    float n = sin(p.x * 9.0 + p.y * 7.0) * 0.55 + sin(p.y * 17.0 - p.x * 5.0 + p.z * 6.0) * 0.45;
+    float front = h.x * smoothstep(1.4, 2.35, p.z);
+    float rear = h.y * (1.0 - smoothstep(-2.25, -1.4, p.z));
+    float low = (1.0 - smoothstep(0.72, 0.95, p.y)) * (1.0 - smoothstep(0.75, 1.35, abs(p.z + 0.05)));
+    float left = h.z * low * smoothstep(0.35, 0.8, p.x), right = h.w * low * smoothstep(0.35, 0.8, -p.x);
+    dent = max(max(front, rear), max(left, right));
+    p.z += rear * (0.26 + 0.14 * n) - front * (0.34 + 0.17 * n);
+    p.y -= (front + rear) * 0.06 * (1.0 + n);
+    p.x += (right - left) * (0.11 + 0.07 * n) + (front - rear) * 0.05 * n;
+    return p;
+  }`;
 
 const dirtGlsl = /* glsl */`
   float dirtMask(vec3 p, float amount) {
@@ -200,17 +231,17 @@ function carPatch(noise: Texture, livery: Texture, wheel: boolean): ShaderPatch 
       shader.vertexShader = shader.vertexShader
         .replace('#include <common>', /* glsl */`#include <common>
           attribute vec4 aState; attribute vec3 aTint; attribute vec3 aSurf;
-          varying vec3 vCar; varying vec3 vCarN; varying vec3 vTint; varying vec3 vSurf; varying vec4 vState;`)
+          varying vec3 vCar; varying vec3 vCarN; varying vec3 vTint; varying vec3 vSurf; varying vec4 vState; varying float vDent;\n${wheel ? '' : crumpleGlsl}`)
         .replace('#include <beginnormal_vertex>', /* glsl */`#include <beginnormal_vertex>
           ${wheel ? /* glsl */`float turnBy = aSurf.z == 7.0 ? 0.0 : aState.y;
           mat2 spin = mat2(cos(turnBy), sin(turnBy), -sin(turnBy), cos(turnBy));
           objectNormal.yz = spin * objectNormal.yz;` : ''}`)
         .replace('#include <begin_vertex>', /* glsl */`#include <begin_vertex>
-          vCar = position; vCarN = normal; vTint = aTint; vSurf = aSurf; vState = aState;
-          ${wheel ? 'transformed.yz = spin * transformed.yz;' : '// The onboard camera sits where the driver has the head.\nif (aSurf.z == 6.0 && aState.w > 0.5) transformed = vec3(0.0);'}`);
+          vCar = position; vCarN = normal; vTint = aTint; vSurf = aSurf; vState = aState; vDent = 0.0;
+          ${wheel ? 'transformed.yz = spin * transformed.yz;' : '// The onboard camera sits where the driver has the head.\nif (aSurf.z == 6.0 && aState.w > 0.5) transformed = vec3(0.0); else if (aSurf.z != 2.0 && aSurf.z != 6.0) { transformed = crumple(transformed, aHurt); vDent = dent; }'}`);
       shader.fragmentShader = shader.fragmentShader
         .replace('#include <common>', `#include <common>
-          varying vec3 vCar; varying vec3 vCarN; varying vec3 vTint; varying vec3 vSurf; varying vec4 vState;
+          varying vec3 vCar; varying vec3 vCarN; varying vec3 vTint; varying vec3 vSurf; varying vec4 vState; varying float vDent;
           uniform sampler2D tNoise; uniform mediump sampler2DArray tLivery; uniform vec3 uDust; float gDirt; float gPaint;\n${dirtGlsl}`)
         .replace('#include <map_fragment>', /* glsl */`
           diffuseColor.rgb = vTint;
@@ -226,6 +257,10 @@ function carPatch(noise: Texture, livery: Texture, wheel: boolean): ShaderPatch 
             vec3 ct = texture(tLivery, vec3(along, ${px(LAYER.side * 2)} + over * ${px(LAYER.top)}, layer)).rgb;
             diffuseColor.rgb = mix(ct, cs, smoothstep(0.42, 0.52, abs(vCarN.x)));
           }`}
+          // Where the metal gave way the paint is scraped down to primer and steel.
+          float scrape = vDent <= 0.01 ? 0.0 : smoothstep(0.5, 0.62, texture2D(tNoise, vCar.zy * vec2(0.05, 0.34) + vCar.x * 0.21).r * 0.55 + texture2D(tNoise, vCar.zy * vec2(0.21, 1.1)).g * 0.3 + vDent * 0.42) * min(1.0, vDent * 2.0);
+          diffuseColor.rgb = mix(diffuseColor.rgb, vec3(0.11, 0.105, 0.10), scrape * 0.85 * gPaint);
+          gPaint *= 1.0 - scrape;
           gDirt = vSurf.z > 1.5 && vSurf.z < 4.5 || vSurf.z == 6.0 ? 0.0 : dirtMask(vCar, vState.z);
           diffuseColor.rgb = mix(diffuseColor.rgb, uDust * 0.62, gDirt * mix(0.6, 0.86, gPaint));`)
         .replace('#include <roughnessmap_fragment>', 'float roughnessFactor = mix(vSurf.x, 0.92, gDirt);')
@@ -233,6 +268,7 @@ function carPatch(noise: Texture, livery: Texture, wheel: boolean): ShaderPatch 
         .replace('#include <emissivemap_fragment>', /* glsl */`
           ${wheel ? '' : `if (vSurf.z > 2.5 && vSurf.z < 3.5) totalEmissiveRadiance = vec3(1.0, 0.03, 0.01) * mix(1.2, 26.0, vState.y);
           if (vSurf.z > 3.5 && vSurf.z < 4.5) totalEmissiveRadiance = vec3(1.0, 0.87, 0.64) * 7.0;`}`)
+        .replace('#include <normal_fragment_begin>', wheel ? '#include <normal_fragment_begin>' : '#include <normal_fragment_begin>\nif (vDent > 0.02) { vec3 flatN = normalize(cross(dFdx(vViewPosition), dFdy(vViewPosition))); if (dot(flatN, normal) < 0.0) flatN = -flatN; normal = normalize(mix(normal, flatN, min(0.8, vDent * 1.6))); }')
         .replace('#include <normal_fragment_maps>', wheel ? /* glsl */`
           if (vSurf.z > 4.5 && vSurf.z < 5.5) {
             // Tread blocks: three rows around the tyre, shoulders in between.
@@ -269,6 +305,7 @@ export class Fleet {
   private readonly castWheels: Batch[];
   private readonly steering: Batch;
   private readonly sleeves: Batch;
+  private readonly ghost: Batch;
   private readonly screen: Mesh;
   private readonly seat = new Matrix4();
   private readonly hands: { hand: Vector3; elbow: Vector3 }[] = [];
@@ -334,6 +371,11 @@ export class Fleet {
     this.castWheels = [0, 1, 2].map((i) => new Batch(`wheel shadow ${i}`, plug, wheel, count * 4));
     [this.castBodies, this.castWheels].forEach((l) => l.forEach((b, tier) => castIn(b.mesh, [tier], false)));
 
+    // The shadow gets the same dents, or a pushed-in nose would lie in its own shade.
+    const dented = new MeshDepthMaterial();
+    dented.onBeforeCompile = (shader) => { shader.vertexShader = shader.vertexShader.replace('#include <common>', `#include <common>\n${crumpleGlsl}`).replace('#include <begin_vertex>', '#include <begin_vertex>\ntransformed = crumple(transformed, aHurt);'); };
+    for (const b of this.castBodies) b.mesh.customDepthMaterial = dented;
+
     // ---- What only the onboard camera sees: wheel, gloves, sleeves, a digital dash.
     const cockpit = this.cockpit(gltf);
     this.parts.push(cockpit.wheel);
@@ -361,12 +403,23 @@ export class Fleet {
     this.contacts = new Batch('contact', new PlaneGeometry(2.7, 5.3), dark, count);
     this.contacts.mesh.renderOrder = 1;
 
+    // The best lap, driven by a car of light.
+    const veil = new ShaderMaterial({
+      transparent: true, depthWrite: false,
+      vertexShader: 'varying vec3 vN; varying vec3 vV; void main(){ vec4 w = instanceMatrix * vec4(position, 1.0); vN = mat3(instanceMatrix) * normal; vV = cameraPosition - w.xyz; gl_Position = projectionMatrix * viewMatrix * w; }',
+      fragmentShader: 'varying vec3 vN; varying vec3 vV; void main(){ float d = length(vV); float rim = 1.0 - abs(dot(normalize(vN), vV / d)); gl_FragColor = vec4(vec3(0.75, 0.95, 1.0) * (0.35 + 1.3 * rim * rim), (0.10 + 0.55 * rim * rim) * smoothstep(3.0, 9.0, d)); }',
+    });
+    keepId(veil);
+    const shape = [far, ...[0, 1, 2, 3].map((i) => plug.clone().translate((i % 2 ? -1 : 1) * spec.halfTrack, spec.wheelRadius, i < 2 ? spec.frontZ : spec.rearZ))];
+    this.ghost = new Batch('ghost', mergeGeometries(shape)!, veil, 1);
+    this.ghost.mesh.renderOrder = 9;
+
     this.group.add(...this.batches.map((b) => b.mesh), this.screen);
     this.group.matrixAutoUpdate = false;
   }
 
   private get batches(): Batch[] {
-    return [...this.bodies, ...this.wheels, ...this.glass, this.discs, this.contacts, ...this.castBodies, ...this.castWheels, this.steering, this.sleeves];
+    return [...this.bodies, ...this.wheels, ...this.glass, this.discs, this.contacts, ...this.castBodies, ...this.castWheels, this.steering, this.sleeves, this.ghost];
   }
 
   private merge(_name: string, list: { name: string; g: BufferGeometry }[]): Parts {
@@ -429,12 +482,13 @@ export class Fleet {
   }
 
   /** Picks the level of detail of each car and writes all instances. */
-  update(camera: PerspectiveCamera, frustum: Frustum, shadows: ShadowView[], hero: CarView, inside: boolean, dt: number): void {
+  update(camera: PerspectiveCamera, frustum: Frustum, shadows: ShadowView[], hero: CarView, inside: boolean, dt: number, ghost: Matrix4 | null = null): void {
     for (const b of this.batches) b.begin();
+    if (ghost) this.ghost.add(ghost);
     const lens = 1.25 / (2 * Math.tan((camera.fov * Math.PI) / 360));
     let fine = 0;
     order.length = 0;
-    for (const car of this.cars) { size[car.index] = lens / Math.max(0.5, camera.position.distanceTo(car.root.position)); order.push(car); }
+    for (const car of this.cars) { if (car.gone) { size[car.index] = 0; continue; } size[car.index] = lens / Math.max(0.5, camera.position.distanceTo(car.root.position)); order.push(car); }
     order.sort((a, b) => size[b.index]! - size[a.index]!);
     for (const car of order) {
       ball.center.copy(car.root.position);
@@ -447,7 +501,7 @@ export class Fleet {
         const level = share > TO[0] && fine < 2 ? 0 : share > TO[1] ? 1 : 2;
         if (level === 0) fine++;
         const world = car.root.matrixWorld;
-        this.bodies[level]!.add(world, id, car.braking ? 1 : 0, car.dirt, car === hero && inside ? 1 : 0);
+        this.bodies[level]!.add(world, id, car.braking ? 1 : 0, car.dirt, car === hero && inside ? 1 : 0, car.hurt);
         if (level < 2 && !(car === hero && inside)) this.glass[level]!.add(world);
         for (let w = 0; w < 4; w++) {
           this.wheels[level]!.add(car.wheels[w]!, id, car.spin[w]!, car.dirt);
@@ -457,7 +511,7 @@ export class Fleet {
       }
       for (const s of shadows) {
         if (!s.frustum.intersectsSphere(ball)) continue;
-        this.castBodies[s.tier]!.add(car.root.matrixWorld, id, 0, 0, 0);
+        this.castBodies[s.tier]!.add(car.root.matrixWorld, id, 0, 0, 0, car.hurt);
         for (let w = 0; w < 4; w++) this.castWheels[s.tier]!.add(car.wheels[w]!, id);
       }
     }

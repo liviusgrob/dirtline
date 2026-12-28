@@ -17,17 +17,17 @@ try {
   const browser = await chromium.launch({ args: ['--use-angle=swiftshader', '--enable-unsafe-swiftshader', '--ignore-gpu-blocklist'] });
   const rows = await Promise.all(['chase', 'track', 'hood', 'cockpit'].map(async (cam) => {
     const page = await browser.newPage({ viewport: { width: 256, height: 144 } });
-    await page.goto(`http://localhost:${port}/?shot=1&t=3&cars=8&cam=${cam}&q=${quality}`);
+    await page.goto(`http://localhost:${port}/?shot=1&t=1&cam=${cam}&q=${quality}`);
     await page.waitForFunction(() => document.title !== 'DIRTLINE', null, { timeout: 90000 });
     return page.evaluate((cam) => {
       const { run, draw, renderer } = window.dirtline;
       const calls = [], triangles = [];
-      for (let i = 0; i < 15; i++) { run(1.7); draw(); calls.push(renderer.info.render.calls); triangles.push(renderer.info.render.triangles); }
+      for (let i = 0; i < 15; i++) { run(3.4); draw(); calls.push(renderer.info.render.calls); triangles.push(renderer.info.render.triangles); }
       const mean = (l) => l.reduce((a, b) => a + b, 0) / l.length;
       return { camera: cam, frames: calls.length, 'calls mean': Math.round(mean(calls)), 'calls max': Math.max(...calls), 'triangles mean': Math.round(mean(triangles)), 'triangles max': Math.max(...triangles) };
     }, cam);
   }));
-  console.log(`quality ${quality}, eight cars, 15 moments over 25 s`);
+  console.log(`quality ${quality}, eight cars, 15 moments over 51 s`);
   console.table(rows);
   bad = rows.some((r) => r['calls max'] > limit.calls || r['triangles max'] > limit.triangles);
   console.log(bad ? 'over the budget' : `within ${limit.calls} draw calls and ${limit.triangles / 1e6} M triangles`);
