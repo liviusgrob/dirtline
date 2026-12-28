@@ -90,8 +90,10 @@ export class Track {
     const raw = new Float64Array(n);
     let from = 0;
     for (const seg of def.segments) {
-      const k = (seg.turn * Math.PI) / 180 / seg.length;
-      for (let i = 0; i < n; i++) if (i * DS >= from && i * DS < from + seg.length) raw[i] = k;
+      const first = Math.ceil(from / DS);
+      const last = Math.min(n, Math.ceil((from + seg.length) / DS));
+      // Spread over whole samples, so a loop turns by exactly 360 degrees.
+      for (let i = first; i < last; i++) raw[i] = (seg.turn * Math.PI) / 180 / ((last - first) * DS);
       from += seg.length;
     }
     // Wide smoothing gives the bends an entry and an exit like a clothoid.

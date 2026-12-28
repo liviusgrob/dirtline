@@ -1,6 +1,6 @@
 # STATUS
 
-**Phase 1: Ein Auto, ein Streckenabschnitt.** Gebaut und spielbar. Bildrate und Fahrgefühl prüft Livius.
+**Phase 2: Das Rennen.** Der Streckenplan liegt zur Freigabe bereit: [docs/plans/rallycross.png](docs/plans/rallycross.png). Phase 1 ist gebaut und zusammengeführt. Bildrate und Fahrgefühl prüft Livius.
 
 ## Offen, braucht Livius
 
@@ -9,6 +9,12 @@
 - Fahrgefühl beurteilen, Fahrwerte mit Taste T verstellen und exportieren.
 - Asset-Liste freigeben: [docs/ASSETS.md](docs/ASSETS.md), Autos und Bäume von Sketchfab in `assets/raw/` laden. Bis dahin fährt ein Platzhalter.
 - Plan der Rallycross-Strecke freigeben, bevor sie gebaut wird.
+
+## Streckenplan Rallycross
+
+- `npm run plan` rechnet den Plan neu. Der autonome Fahrer fährt die Runde mit der echten Fahrphysik: 57 s fliegend, 58,4 s stehend, Sprünge 0,63 s und 0,52 s, mindestens 2,1 m Abstand zum Rand.
+- Sprung 2 lag zuerst zu nah an T4, der Fahrer kam dort 16 m von der Strecke ab. Er wurde um 46 m nach vorne verlegt.
+- Die Joker Lap ist erst als Linie gerechnet, nicht mit der Fahrphysik gefahren.
 
 ## Geprüft in Phase 1
 
