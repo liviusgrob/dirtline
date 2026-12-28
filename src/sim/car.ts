@@ -51,6 +51,9 @@ export interface CarState {
   brake: number;
   handbrake: boolean;
   steer: number;
+  /** Lock available right now, and what the steering help adds to it (radians). */
+  steerRange: number;
+  steerAid: number;
   airborne: number;
   /** Strongest hit of this step in m/s of speed change. */
   impact: number;
@@ -111,7 +114,7 @@ export class Car {
         suspension: 0.2, steer: 0, spin: 0, omega: 0, contact: false, contactPoint: v3(),
         slipLong: 0, slipSide: 0, load: 0, surface: 'gravel' as SurfaceId,
       })),
-      speed: 0, rpm: spec.idleRpm, gear: 1, throttle: 0, brake: 0, handbrake: false, steer: 0, airborne: 0, impact: 0,
+      speed: 0, rpm: spec.idleRpm, gear: 1, throttle: 0, brake: 0, handbrake: false, steer: 0, steerRange: 0.5, steerAid: 0, airborne: 0, impact: 0,
     };
     this.applySetup();
   }
@@ -201,6 +204,8 @@ export class Car {
     const vLeft = dot(st.velocity, left);
     const drift = speed > 3 && st.speed > 0 ? Math.atan2(vLeft, st.speed) * smoothstep(3, 9, speed) : 0;
     const help = this.assists.steering ? t.steerHelp * clamp(drift, -0.9, 0.9) : 0;
+    st.steerRange = range;
+    st.steerAid = help;
     st.steer = clamp(this.steerInput * range + help, -lock, lock);
 
     // ---- Suspension.
