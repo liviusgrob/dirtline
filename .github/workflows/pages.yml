@@ -12,7 +12,7 @@ permissions:
 
 # Only the newest state matters: a newer push replaces a waiting one.
 concurrency:
-  group: pages
+  group: pages-${{ github.ref }}
   cancel-in-progress: false
 
 jobs:
@@ -35,6 +35,8 @@ jobs:
   # artifact yet, and tests stay green when only the publishing fails.
   deploy:
     needs: build
+    # The github-pages environment only accepts main.
+    if: github.ref == 'refs/heads/main'
     runs-on: ubuntu-latest
     environment:
       name: github-pages
