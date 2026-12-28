@@ -17,8 +17,8 @@ interface Spot { from: number; to: number; s: number; d: number; h: number; wide
 const SPOTS: Spot[] = [
   { from: -10, to: 44, s: 40, d: 9.2, h: 1.0, wide: 8.5 },
   { from: 44, to: 100, s: 88, d: 8.6, h: 0.75, wide: 9.5 },
-  { from: 100, to: 163, s: 139, d: 17.5, h: 2.6, wide: 11 },
-  { from: 163, to: 214, s: 192, d: -8.6, h: 0.9, wide: 9 },
+  { from: 100, to: 150, s: 139, d: 17.5, h: 2.6, wide: 11 },
+  { from: 150, to: 214, s: 193, d: -8.6, h: 0.9, wide: 9 },
   { from: 214, to: 400, s: 224, d: 8.4, h: 1.15, wide: 10 },
 ];
 
@@ -102,9 +102,9 @@ export class CameraRig {
     const hood = this.mode === 'hood';
     const seat = hood ? view.mounts.hood : view.mounts.cockpit;
     cam.position.copy(seat).applyMatrix4(car.matrixWorld);
-    cam.quaternion.copy(car.quaternion).multiply(new Quaternion().setFromRotationMatrix(new Matrix4().lookAt(new Vector3(), new Vector3(0, hood ? -0.05 : -0.09, 1), new Vector3(0, 1, 0))));
+    cam.quaternion.copy(car.quaternion).multiply(new Quaternion().setFromRotationMatrix(new Matrix4().lookAt(new Vector3(), new Vector3(0, hood ? -0.13 : 0.0, 1), new Vector3(0, 1, 0))));
     this.shake((hood ? 0.0022 : 0.0028) * smoothstep(3, 30, speed), 14);
-    cam.fov = (hood ? 58 : 66) + 6 * smoothstep(8, 38, speed);
+    cam.fov = (hood ? 58 : 60) + 6 * smoothstep(8, 38, speed);
     this.cut = false;
   }
 

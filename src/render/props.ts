@@ -24,6 +24,17 @@ function meshes(gltf: GLTF): Mesh[] {
   return out;
 }
 
+/** The part alone, centred, its longest side 1 m. */
+function unit(m: Mesh): BufferGeometry {
+  const g = plain(m.geometry).applyMatrix4(m.matrixWorld);
+  g.center();
+  const b = g.boundingBox!;
+  const k = 1 / Math.max(b.max.x - b.min.x, b.max.y - b.min.y, b.max.z - b.min.z);
+  g.scale(k, k, k);
+  g.computeBoundingBox();
+  return g;
+}
+
 /** Lower parts of everything outdoors are dusty. */
 const dusty = { key: 'dusty', apply(shader: { vertexShader: string; fragmentShader: string }): void {
   shader.vertexShader = shader.vertexShader.replace('#include <common>', '#include <common>\nvarying float vLow;').replace('#include <begin_vertex>', '#include <begin_vertex>\nvLow = position.y;');
@@ -192,6 +203,7 @@ export class Props {
 
   private rocks(track: Track, lighting: Lighting, model: GLTF): void {
     const src = meshes(model);
+    const shapes = src.map(unit);
     const old = src[0]!.material as MeshStandardMaterial;
     const mat = lighting.setup(new MeshStandardMaterial({ map: old.map, normalMap: old.normalMap, roughness: 0.95, color: 0xe8dcc8 }));
     const rnd = makeRng(55);
@@ -203,17 +215,18 @@ export class Props {
       const p = track.position(s, side * (track.sample(track.width, s) + out));
       const at = track.locate(p.x, p.z);
       if (at.edge < 8) continue;
-      const k = lerp(0.14, 0.62, rnd() ** 2);
+      const k = lerp(0.18, 1.15, rnd() ** 2.4);
       const which = Math.floor(rnd() * src.length);
-      const m = new Matrix4().compose(new Vector3(p.x, track.height(p.x, p.z) - 0.14 * k, p.z), yawOf(rnd() * 6.28), new Vector3(k, k * (0.7 + 0.4 * rnd()), k)).multiply(src[which]!.matrixWorld);
+      const m = new Matrix4().compose(new Vector3(p.x, track.height(p.x, p.z) + shapes[which]!.boundingBox!.max.y * k * 0.45, p.z), yawOf(rnd() * 6.28), new Vector3(k, k * (0.7 + 0.4 * rnd()), k));
       lists[which]!.push({ m, c: new Color().setScalar(0.8 + 0.4 * rnd()) });
     }
-    src.forEach((s, i) => this.instanced(plain(s.geometry), mat, lists[i]!));
+    shapes.forEach((g, i) => this.instanced(g, mat, lists[i]!));
   }
 
   /** Thousands of loose stones, dense on the rim, sparse on the driving line. */
   private stones(track: Track, lighting: Lighting, model: GLTF, density: number): void {
     const src = meshes(model);
+    const shapes = src.map(unit);
     const old = src[0]!.material as MeshStandardMaterial;
     const mat = lighting.setup(new MeshStandardMaterial({ map: old.map, normalMap: old.normalMap, roughness: 0.95 }));
     const rnd = makeRng(56);
@@ -228,14 +241,14 @@ export class Props {
       if (!rim && Math.abs(d - track.sample(track.line, s)) < 1.7 && rnd() < 0.86) continue;
       const p = track.position(s, d);
       const at = track.locate(p.x, p.z);
-      const size = (rim ? lerp(0.018, 0.105, rnd() ** 3.2) : lerp(0.012, 0.045, rnd() ** 2.5)) / 0.055;
+      const size = rim ? lerp(0.018, 0.13, rnd() ** 4.2) : lerp(0.012, 0.04, rnd() ** 2.5);
       const which = Math.floor(rnd() * src.length);
       const tilt = new Quaternion().setFromEuler(new Euler((rnd() - 0.5) * 0.9, rnd() * 6.28, (rnd() - 0.5) * 0.9));
-      const m = new Matrix4().compose(new Vector3(p.x, visualHeight(track, p.x, p.z, at) + size * 0.004, p.z), tilt, new Vector3(size, size * lerp(0.7, 1.1, rnd()), size)).multiply(src[which]!.matrixWorld);
+      const m = new Matrix4().compose(new Vector3(p.x, visualHeight(track, p.x, p.z, at) + shapes[which]!.boundingBox!.max.y * size * 0.35, p.z), tilt, new Vector3(size, size * lerp(0.7, 1.1, rnd()), size));
       const v = lerp(0.75, 1.5, rnd());
       lists[which]![clamp(Math.floor((s / track.length) * cells), 0, cells - 1)]!.push({ m, c: new Color(v * 1.12, v * 0.95, v * 0.76) });
     }
-    src.forEach((s, i) => { const g = plain(s.geometry); for (const l of lists[i]!) this.instanced(g, mat, l, false); });
+    shapes.forEach((g, i) => { for (const l of lists[i]!) this.instanced(g, mat, l, false); });
   }
 }
 

@@ -1,6 +1,6 @@
 // Puts simulation, picture and controls together.
 
-import { PCFShadowMap, PerspectiveCamera, Quaternion, Scene, WebGLRenderer } from 'three';
+import { PCFShadowMap, PerspectiveCamera, Quaternion, Scene, Vector3, WebGLRenderer } from 'three';
 import type { CarInput, CarState } from './sim/car.ts';
 import { obstaclesFrom, stageItems } from './sim/layout.ts';
 import { lerp } from './sim/math.ts';
@@ -37,6 +37,8 @@ export interface Options {
   camera: CameraName;
   quality: Quality;
   auto: boolean;
+  /** Photo mode only: look at the car from yaw°, pitch°, distance m, field of view°. */
+  orbit: number[] | null;
 }
 
 const store = {
@@ -111,7 +113,17 @@ export async function start(canvas: HTMLCanvasElement, ui: HTMLElement, options:
   const draw = (state: CarState, dt: number, shutter: number): void => {
     view.update(state, sim.car.hardPointY, track);
     rig.update(state, view, dt);
-    view.setInside(rig.inside);
+    if (options.orbit) {
+      const [yaw = 0, pitch = 10, dist = 6, fov = 40] = options.orbit;
+      const a = yaw * Math.PI / 180, b = pitch * Math.PI / 180;
+      camera.position.set(Math.sin(a) * Math.cos(b), Math.sin(b), Math.cos(a) * Math.cos(b)).multiplyScalar(dist).add({ x: 0, y: 0.55, z: 0 } as Vector3).applyMatrix4(view.root.matrixWorld);
+      camera.lookAt(view.root.localToWorld(new Vector3(0, 0.55, 0)));
+      camera.fov = fov;
+      camera.updateProjectionMatrix();
+      camera.updateMatrixWorld();
+      post.cut();
+    }
+    view.setInside(rig.inside && !options.orbit);
     lighting.update(camera);
     effects.render(camera);
     renderer.info.reset();
@@ -121,7 +133,7 @@ export async function start(canvas: HTMLCanvasElement, ui: HTMLElement, options:
   const debug = {
     sim, camera, view, rig, scene, renderer,
     /** Distance of the first body part before the lens, for the free-view check. */
-    parts: view.body,
+    parts: view.body, post, draw: () => draw(sim.car.state, 0, 0.5),
   };
   (window as unknown as { dirtline: typeof debug }).dirtline = debug;
 

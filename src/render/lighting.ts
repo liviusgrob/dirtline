@@ -147,7 +147,7 @@ function addHaze(shader: WebGLProgramParametersWithUniforms): void {
     .replace('#include <project_vertex>', '#include <project_vertex>\nvHaze = transpose(mat3(viewMatrix)) * mvPosition.xyz;');
   shader.fragmentShader = shader.fragmentShader
     .replace('#include <common>', `#include <common>\nvarying vec3 vHaze;\n${HAZE}`)
-    .replace('#include <opaque_fragment>', '#include <opaque_fragment>\n{ float hd = length(vHaze); gl_FragColor.rgb = mix(gl_FragColor.rgb, hazeColor(vHaze / hd), hazeAmount(hd)); }');
+    .replace('#include <opaque_fragment>', '#include <opaque_fragment>\n{ float hd = length(vHaze); /* the mirrored sun overflows half floats */ gl_FragColor.rgb = mix(min(gl_FragColor.rgb, vec3(120.0)), hazeColor(vHaze / hd), hazeAmount(hd)); }');
 }
 
 export function useSrgb(t: Texture): Texture {

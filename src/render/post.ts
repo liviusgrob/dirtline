@@ -37,13 +37,24 @@ class MotionBlur extends Effect {
         }
         outputColor = vec4(sum / float(SAMPLES), inputColor.a);
       }`, {
-      attributes: EffectAttribute.DEPTH, blendFunction: BlendFunction.NORMAL,
+      attributes: EffectAttribute.DEPTH, blendFunction: BlendFunction.SRC,
       defines: new Map([['SAMPLES', String(samples)]]),
       uniforms: new Map<string, Uniform>([
         ['uInv', new Uniform(new Matrix4())], ['uPrev', new Uniform(new Matrix4())], ['uCarInv', new Uniform(new Matrix4())], ['uCarPrev', new Uniform(new Matrix4())],
         ['uHalf', new Uniform(new Vector3())], ['uCentre', new Uniform(new Vector3(0, 0.7, 0.1))], ['uAmount', new Uniform(0.5)],
       ]),
     });
+  }
+}
+
+/** One broken pixel would spread over the whole picture through the bloom. */
+class Clean extends Effect {
+  constructor() {
+    super('Clean', /* glsl */`
+      void mainImage(const in vec4 inputColor, const in vec2 uv, out vec4 outputColor) {
+        bool ok = all(greaterThanEqual(inputColor.rgb, vec3(0.0))) && all(lessThan(inputColor.rgb, vec3(60000.0)));
+        outputColor = ok ? inputColor : vec4(0.0, 0.0, 0.0, 1.0);
+      }`, { blendFunction: BlendFunction.SRC });
   }
 }
 
@@ -81,6 +92,7 @@ export class Post {
     renderer.toneMappingExposure = LOOK.exposure;
     this.composer = new EffectComposer(renderer, { frameBufferType: HalfFloatType });
     this.composer.addPass(new RenderPass(scene, camera));
+    this.composer.addPass(new EffectPass(camera, new Clean()));
     if (opts.ao) {
       const ao = new N8AOPostPass(scene, camera, width, height);
       Object.assign(ao.configuration, { aoRadius: 1.1, distanceFalloff: 0.6, intensity: 2.6, aoSamples: 12, denoiseSamples: 6, denoiseRadius: 10, halfRes: opts.aoHalf, gammaCorrection: false });
@@ -88,7 +100,7 @@ export class Post {
     }
     const hdr: Effect[] = [];
     if (opts.motionBlur > 0) { this.blur = new MotionBlur(opts.motionBlur); hdr.push(this.blur); }
-    if (opts.bloom) hdr.push(new BloomEffect({ mipmapBlur: true, luminanceThreshold: 1.5, luminanceSmoothing: 0.6, intensity: 0.62, radius: 0.78 }));
+    if (opts.bloom) hdr.push(new BloomEffect({ mipmapBlur: true, luminanceThreshold: 3.2, luminanceSmoothing: 1.2, intensity: 0.34, radius: 0.72 }));
     if (hdr.length) this.composer.addPass(new EffectPass(camera, ...hdr));
     this.composer.addPass(new EffectPass(camera, new ToneMappingEffect({ mode: ToneMappingMode.ACES_FILMIC }), new Grade()));
     this.composer.addPass(new EffectPass(camera, new SMAAEffect({ preset: SMAAPreset.MEDIUM })));

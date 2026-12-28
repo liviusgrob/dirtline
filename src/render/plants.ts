@@ -228,20 +228,20 @@ export class Plants {
           const v = 0.78 + 0.4 * ((s.yaw * 13) % 1);
           return { m, c: new Color(v * (0.95 + 0.2 * ((s.yaw * 5) % 1)), v, v * 0.92) };
         });
-        scatter(this.group, shape.crown, leaves, items, 48, true);
-        scatter(this.group, shape.trunk, bark, items, 48, near);
+        scatter(this.group, shape.crown, leaves, items, near ? 64 : 100, true);
+        scatter(this.group, shape.trunk, bark, items, near ? 64 : 100, near);
       });
     }
   }
 
   /** Patches of grass tufts. The dry variant follows the dry ground texture. */
   private grass(track: Track, lighting: Lighting, cards: Texture, density: number): void {
-    const material = lighting.setup(new MeshStandardMaterial({ map: cards, alphaTest: 0.34, side: DoubleSide, roughness: 0.9 }), leafPatch('grass', 0.85, 'vec3(1.2,1.05,0.55)', 0.05));
+    const material = lighting.setup(new MeshStandardMaterial({ map: cards, alphaTest: 0.34, side: DoubleSide, roughness: 0.9 }), leafPatch('grass', 0.6, 'vec3(1.12,1.05,0.7)', 0.05));
     unflip(material);
     const rnd = makeRng(977);
     const size = 1.5;
     const shapes: BufferGeometry[] = [];
-    for (const row of [0, 1]) for (let i = 0; i < 3; i++) shapes.push(tuftPatch(makeRng(60 + row * 10 + i), size, row === 1, 26));
+    for (const row of [0, 1]) for (let i = 0; i < 2; i++) shapes.push(tuftPatch(makeRng(60 + row * 10 + i), size, row === 1, 26));
     const lists: { m: Matrix4; c: Color }[][] = shapes.map(() => []);
     const { minX, maxX, minZ, maxZ } = track.bounds;
     const normal = new Vector3();
@@ -267,12 +267,12 @@ export class Plants {
         q.setFromUnitVectors(UP, normal).multiply(turn.setFromAxisAngle(UP, yaw));
         const m = new Matrix4().compose(new Vector3(x, visualHeight(track, x, z, at) - 0.03, z), q, new Vector3(1 + s * 0.3, s, 1 + s * 0.3));
         const v = 0.72 + 0.4 * vary;
-        const kind = (dry + (vary - 0.5) * 0.5 > 0.5 ? 3 : 0) + Math.floor(yaw) % 3;
+        const kind = (dry + (vary - 0.5) * 0.5 > 0.5 ? 2 : 0) + Math.floor(yaw) % 2;
         const dusty = 1 - smoothstep(1, 9, at.edge);
-        lists[kind]!.push({ m, c: new Color(v * lerp(1, 1.1, dusty), v * lerp(1, 0.98, dusty), v * lerp(0.95, 0.82, dusty)) });
+        lists[kind]!.push({ m, c: kind > 1 ? new Color(v * 0.74, v * 0.74, v * 0.92) : new Color(v * lerp(0.92, 1.05, dusty), v * lerp(0.95, 0.94, dusty), v * lerp(0.95, 0.86, dusty)) });
       }
     }
-    lists.forEach((list, i) => scatter(this.group, shapes[i]!, material, list, 21, false));
+    lists.forEach((list, i) => scatter(this.group, shapes[i]!, material, list, 34, false));
   }
 
   private details(track: Track, lighting: Lighting, models: { shrub: GLTF; dryGrass: GLTF }, density: number): void {
@@ -312,7 +312,7 @@ export class Plants {
         const flex = new Float32Array(pos.count);
         for (let j = 0; j < pos.count; j++) flex[j] = Math.max(0, pos.getY(j)) * 0.4;
         g.setAttribute('aFlex', new BufferAttribute(flex, 1));
-        scatter(this.group, g, material, lists[i]!, 30, false);
+        scatter(this.group, g, material, lists[i]!, 70, false);
       });
     }
   }

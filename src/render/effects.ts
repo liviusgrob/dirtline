@@ -98,7 +98,7 @@ export class Effects {
           float g = 0.62;
           float hg = (1.0 - g * g) / pow(1.0 + g * g - 2.0 * g * c, 1.5) * 0.25;
           float thin = 1.0 - 0.55 * body * vLook.x;
-          vec3 light = uSunColor * (0.075 + 0.105 * ndl + 0.30 * hg * thin) + uAmbient * (0.75 + 0.25 * nrm.y);
+          vec3 light = uSunColor * (0.05 + 0.075 * ndl + 0.125 * hg * thin) + uAmbient * (0.75 + 0.25 * nrm.y);
           vec3 col = uDust * light;
           float d = distance(cameraPosition, vPos);
           col = mix(col, hazeColor(-view), hazeAmount(d));
@@ -190,7 +190,7 @@ export class Effects {
           vy: 0.5 + rnd() * 1.25 + 0.9 * strong,
           vz: car.velocity.z * 0.26 - fwd.z * throwBack + left.z * w.slipSide * 0.22 + (rnd() - 0.5) * 1.9,
           age: 0, life: lerp(1.7, 4.6, rnd()) * lerp(0.75, 1.25, strong), size: 0.42 + rnd() * 0.4, grow: lerp(1.3, 2.7, rnd()) * (0.7 + 0.6 * strong),
-          alpha: clamp(0.13 + 0.36 * strong + 0.05 * smoothstep(8, 28, speed), 0, 0.6) * (0.65 + 0.5 * rnd()) * Math.min(1, soil + 0.25), turn: rnd() * 6.28, spin: (rnd() - 0.5) * 0.7, seed: rnd(), ground: w.contactPoint.y,
+          alpha: clamp(0.09 + 0.24 * strong + 0.05 * smoothstep(8, 28, speed), 0, 0.4) * (0.65 + 0.5 * rnd()) * Math.min(1, soil + 0.25), turn: rnd() * 6.28, spin: (rnd() - 0.5) * 0.7, seed: rnd(), ground: w.contactPoint.y,
         });
       }
 

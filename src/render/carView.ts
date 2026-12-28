@@ -3,7 +3,7 @@
 
 import {
   BoxGeometry, CapsuleGeometry, Color, CylinderGeometry, DoubleSide, Group, LatheGeometry, Matrix4, Mesh, MeshBasicMaterial, MeshPhysicalMaterial, MeshStandardMaterial,
-  PlaneGeometry, Quaternion, SphereGeometry, CanvasTexture, Vector2, Vector3, type BufferGeometry, type Material, type Object3D, type Texture,
+  PlaneGeometry, Quaternion, SRGBColorSpace, SphereGeometry, CanvasTexture, Vector2, Vector3, type BufferGeometry, type Material, type Object3D, type Texture,
 } from 'three';
 import type { GLTF } from 'three/examples/jsm/loaders/GLTFLoader.js';
 import type { CarState } from '../sim/car.ts';
@@ -26,6 +26,9 @@ const dirtGlsl = /* glsl */`
     return smoothstep(0.42, 0.98, m * amount * 1.25 + (n - 0.5) * 0.85) ;
   }`;
 
+/** Gravel wheels are small, the tyre has a high side wall. */
+const RIM = 0.235;
+
 export interface CameraMounts { hood: Vector3; cockpit: Vector3 }
 
 export class CarView {
@@ -33,7 +36,7 @@ export class CarView {
   readonly body = new Group();
   readonly wheels: Group[] = [];
   /** Local seats of the cameras, checked by `clearView`. */
-  readonly mounts: CameraMounts = { hood: new Vector3(0, 1.02, 0.62), cockpit: new Vector3(0.36, 0.93, 0.32) };
+  readonly mounts: CameraMounts = { hood: new Vector3(0, 1.13, 1.22), cockpit: new Vector3(0, 0.99, 0.36) };
   /** Half size of the box that motion blur treats as "moves with the car". */
   readonly half = new Vector3(1.25, 0.8, 2.45);
   readonly dirt = { value: 0.62 };
@@ -46,6 +49,10 @@ export class CarView {
   private readonly spec: CarSpec;
   private readonly driver = new Group();
   private readonly glass: Mesh[] = [];
+  private readonly arms: { hand: Object3D; sleeve: Mesh; elbow: Vector3 }[] = [];
+  private readonly display = document.createElement('canvas');
+  private readonly displayMap = new CanvasTexture(this.display);
+  private shown = '';
 
   constructor(gltf: GLTF, spec: CarSpec, livery: Livery, lighting: Lighting, noise: Texture) {
     this.spec = spec;
@@ -86,6 +93,7 @@ export class CarView {
       },
     });
     const flat = (color: number, roughness: number, metalness = 0): Material => lighting.setup(new MeshStandardMaterial({ color, roughness, metalness }), dirty('trim', false));
+    const inside = (color: number, roughness: number): Material => lighting.setup(new MeshStandardMaterial({ color, roughness }));
     const paint = lighting.setup(new MeshPhysicalMaterial({ color: 0xffffff, roughness: 0.42, metalness: 0.0, clearcoat: 1, clearcoatRoughness: 0.035, side: DoubleSide }), dirty('paint', true));
     const trim = flat(0x0c0d0e, 0.62);
     const carbon = flat(0x101214, 0.4, 0.2);
@@ -97,8 +105,8 @@ export class CarView {
       Mirror: lighting.setup(new MeshStandardMaterial({ color: 0xcfd4d8, roughness: 0.05, metalness: 1 })),
       Headlight: lighting.setup(new MeshStandardMaterial({ color: 0x222222, emissive: new Color(1, 0.94, 0.82), emissiveIntensity: 7 })),
       Signallight: flat(0x4a2606, 0.4), Rim1: flat(0xd8d3c8, 0.42, 0.25), Rim2: flat(0x8c8f92, 0.35, 0.9), Disc: flat(0x77716a, 0.45, 0.9), Brake: flat(0xb02010, 0.45, 0.2),
-      Tireside: flat(0x15140f, 0.92), 'Interior 1': flat(0x17181a, 0.85), 'Interior 2': flat(0x1d1f22, 0.9), 'Interior 3 Carmine': flat(0x24272b, 0.85),
-      'Panel Sides': flat(0x141517, 0.8), Floormat: flat(0x111111, 0.95), Hardware: flat(0x8a8d90, 0.4, 0.9),
+      Tireside: flat(0x15140f, 0.92), 'Interior 1': inside(0x2b2d30, 0.92), 'Interior 2': inside(0x303338, 0.95), 'Interior 3 Carmine': inside(0x35383c, 0.9),
+      'Panel Sides': inside(0x232527, 0.9), Floormat: inside(0x0e0e0e, 0.95), Hardware: flat(0x8a8d90, 0.4, 0.9),
     };
     const adopt = (from: Object3D, to: Object3D): void => {
       from.traverse((o) => {
@@ -138,14 +146,16 @@ export class CarView {
       const spin = new Group();
       adopt(wheel, spin);
       for (const m of [...spin.children] as Mesh[]) if (m.name === 'Tiretread' || m.name === 'Tireside') spin.remove(m);
-      const tyre = new Mesh(gravelTyre(spec.wheelRadius, spec.wheelWidth, 0.262), treadMat);
+      const tyre = new Mesh(gravelTyre(spec.wheelRadius, spec.wheelWidth, RIM), treadMat);
       tyre.castShadow = tyre.receiveShadow = true;
       spin.add(tyre);
+      for (const m of spin.children) m.scale.set(1, RIM / 0.3, RIM / 0.3);
       facing.add(spin);
       const pads = new Group();
       adopt(caliper, pads);
+      pads.scale.set(1, RIM / 0.3, RIM / 0.3);
       facing.add(pads);
-      const disc = new Mesh(new CylinderGeometry(0.262, 0.262, 0.001, 40), discMat.clone());
+      const disc = new Mesh(new CylinderGeometry(RIM, RIM, 0.001, 40), discMat.clone());
       disc.rotation.z = Math.PI / 2;
       disc.position.x = 0.118;
       facing.add(disc);
@@ -156,6 +166,7 @@ export class CarView {
       this.spinners.push(spin);
     }
 
+    this.addCockpit(turner, lighting);
     this.addRallyParts(trim, carbon, lighting, flat);
 
     // Contact shadow: the light that no sun and no sky reaches under the car.
@@ -198,16 +209,94 @@ export class CarView {
     const visor = lighting.setup(new MeshPhysicalMaterial({ color: 0x050607, roughness: 0.08, clearcoat: 1 }));
     const torso = new Mesh(new CapsuleGeometry(0.19, 0.3, 4, 12), suit);
     torso.scale.set(1.2, 1, 0.75);
-    torso.position.set(0.36, 0.5, 0.02);
+    torso.position.set(0, 0.52, 0.2);
     const head = new Mesh(new SphereGeometry(0.145, 24, 18), shell);
     head.scale.set(0.92, 1, 1.12);
-    head.position.set(0.36, 0.9, 0.06);
+    head.position.set(0, 0.925, 0.24);
     const eyes = new Mesh(new SphereGeometry(0.147, 20, 10, Math.PI * 0.18, Math.PI * 0.64, Math.PI * 0.36, Math.PI * 0.2), visor);
     eyes.scale.set(0.94, 1, 1.13);
     eyes.position.copy(head.position);
     this.driver.add(torso, head, eyes);
     this.driver.traverse((o) => { o.castShadow = true; });
     this.body.add(this.driver);
+  }
+
+  /** What the onboard camera sees: gloves on the wheel, arms, a digital dash. */
+  private addCockpit(turner: Object3D, lighting: Lighting): void {
+    const suit = lighting.setup(new MeshStandardMaterial({ color: 0x24505f, roughness: 0.92 }));
+    const glove = lighting.setup(new MeshStandardMaterial({ color: 0xc9421a, roughness: 0.85 }));
+    for (const s of [-1, 1]) {
+      const hand = new Group();
+      hand.position.set(s * 0.152, 0.25, 0.012);
+      const palm = new Mesh(new CapsuleGeometry(0.03, 0.05, 6, 12), glove);
+      palm.rotation.x = Math.PI / 2;
+      palm.scale.set(0.85, 1, 1.25);
+      hand.add(palm);
+      for (let i = 0; i < 4; i++) {
+        const finger = new Mesh(new CapsuleGeometry(0.0115, 0.042, 4, 8), glove);
+        finger.rotation.z = Math.PI / 2;
+        finger.position.set(-s * 0.012, 0.03, -0.036 + i * 0.024);
+        hand.add(finger);
+      }
+      const thumb = new Mesh(new CapsuleGeometry(0.012, 0.035, 4, 8), glove);
+      thumb.position.set(-s * 0.03, -0.012, 0.036);
+      thumb.rotation.z = s * 0.9;
+      hand.add(thumb);
+      turner.add(hand);
+      const sleeve = new Mesh(new CylinderGeometry(0.036, 0.055, 1, 14).translate(0, 0.5, 0), suit);
+      sleeve.castShadow = true;
+      this.body.add(sleeve);
+      this.arms.push({ hand, sleeve, elbow: new Vector3(s * 0.3, 0.56, 0.5) });
+    }
+    this.display.width = 512;
+    this.display.height = 192;
+    this.displayMap.colorSpace = SRGBColorSpace;
+    const screen = new Mesh(new PlaneGeometry(0.27, 0.1), lighting.setup(new MeshStandardMaterial({ color: 0x000000, roughness: 0.3, emissive: 0xffffff, emissiveMap: this.displayMap, emissiveIntensity: 1.1 })));
+    screen.position.set(0, 0.752, 1.2);
+    screen.rotation.set(0, Math.PI, 0);
+    screen.rotateX(-0.25);
+    screen.name = 'screen';
+    this.body.add(screen);
+  }
+
+  private updateCockpit(state: CarState): void {
+    const to = new Vector3();
+    for (const { hand, sleeve, elbow } of this.arms) {
+      hand.getWorldPosition(to);
+      this.body.worldToLocal(to);
+      sleeve.position.copy(elbow);
+      const d = to.sub(elbow);
+      sleeve.scale.set(1, d.length() - 0.02, 1);
+      sleeve.quaternion.setFromUnitVectors(new Vector3(0, 1, 0), d.normalize());
+    }
+    const speed = Math.round(Math.abs(state.speed) * 3.6);
+    const lit = Math.round((Math.min(1, state.rpm / this.spec.maxRpm) ** 1.6) * 14);
+    const key = `${speed}/${state.gear}/${lit}`;
+    if (key === this.shown) return;
+    this.shown = key;
+    const g = this.display.getContext('2d')!;
+    g.fillStyle = '#05080a';
+    g.fillRect(0, 0, 512, 192);
+    for (let i = 0; i < 14; i++) {
+      g.fillStyle = i >= lit ? '#152026' : i < 7 ? '#48d06a' : i < 11 ? '#f0b323' : '#ff3a20';
+      g.fillRect(16 + i * 34.5, 12, 28, 22);
+    }
+    g.textBaseline = 'middle';
+    g.fillStyle = '#fff';
+    g.textAlign = 'center';
+    g.font = '900 130px Arial, sans-serif';
+    g.fillText(state.gear < 0 ? 'R' : String(state.gear), 256, 122);
+    g.textAlign = 'right';
+    g.font = '700 74px Arial, sans-serif';
+    g.fillText(String(speed), 480, 108);
+    g.font = '400 26px Arial, sans-serif';
+    g.fillText('km/h', 480, 164);
+    g.textAlign = 'left';
+    g.font = '700 38px Arial, sans-serif';
+    g.fillText(String(Math.round(state.rpm / 100) * 100), 28, 108);
+    g.font = '400 26px Arial, sans-serif';
+    g.fillText('rpm', 28, 164);
+    this.displayMap.needsUpdate = true;
   }
 
   /** `inside` hides what a camera in the car must not see: the driver's head and the pane before the lens. */
@@ -242,6 +331,8 @@ export class CarView {
       (this.blurDiscs[i]!.material as MeshBasicMaterial).opacity = blur * 0.82;
     });
     this.steering.rotation.y = -state.steer * 3.2;
+    this.root.updateMatrixWorld(true);
+    this.updateCockpit(state);
     this.brakeLight.emissiveIntensity = state.brake > 0.05 || state.handbrake ? 26 : 1.2;
 
     // Contact shadow lies on the ground, not on the car.
@@ -271,7 +362,7 @@ function gravelTyre(radius: number, width: number, rim: number): BufferGeometry 
   const profile = [
     [rim - 0.012, w * 0.78], [rim + 0.01, w * 0.94], [radius - 0.075, w * 1.0], [radius - 0.03, w * 0.99], [radius - 0.008, w * 0.9], [radius, w * 0.72],
     [radius + 0.003, w * 0.3], [radius + 0.003, -w * 0.3], [radius, -w * 0.72], [radius - 0.008, -w * 0.9], [radius - 0.03, -w * 0.99], [radius - 0.075, -w * 1.0], [rim + 0.01, -w * 0.94], [rim - 0.012, -w * 0.78],
-  ].map(([r, x]) => new Vector2(r!, x!));
+  ].map(([r, x]) => new Vector2(r!, x!)).reverse();
   const g = new LatheGeometry(profile, 48);
   g.rotateZ(-Math.PI / 2);
   return g;

@@ -18,6 +18,7 @@ start(document.getElementById('view') as HTMLCanvasElement, document.getElementB
   camera: CAMERAS.includes(cam as CameraName) ? (cam as CameraName) : 'chase',
   quality: wanted === 'low' || wanted === 'medium' || wanted === 'high' ? (wanted as Quality) : shot ? 'high' : savedQuality(),
   auto: q.get('auto') === '1',
+  orbit: q.get('orbit')?.split(',').map(Number) ?? null,
 }, (share, message) => {
   bar.style.transform = `scaleX(${share})`;
   text.textContent = message;

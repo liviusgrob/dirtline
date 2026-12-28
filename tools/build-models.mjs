@@ -16,12 +16,12 @@ const triangles = (mesh) => mesh.listPrimitives().reduce((a, p) => a + p.getIndi
 const mul = (a, b) => { const o = new Array(16).fill(0); for (let c = 0; c < 4; c++) for (let r = 0; r < 4; r++) for (let k = 0; k < 4; k++) o[c * 4 + r] += a[k * 4 + r] * b[c * 4 + k]; return o; };
 const IDENTITY = [1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1];
 
-function reduce(mesh, target, error = 0.02) {
+function reduce(mesh, target, outer = false) {
   const have = triangles(mesh);
   if (have <= target) return;
   for (const p of mesh.listPrimitives()) {
     weldPrimitive(p, {});
-    simplifyPrimitive(p, { simplifier: MeshoptSimplifier, ratio: target / have, error, lockBorder: false });
+    simplifyPrimitive(p, { simplifier: MeshoptSimplifier, ratio: target / have, error: outer ? 0.0025 : 0.02, lockBorder: outer });
   }
 }
 
@@ -60,8 +60,8 @@ async function car() {
   // Trademarks are not covered by the licence, and wiper springs cost 24k triangles nobody sees.
   const drop = /License|SteeringEmblem|WindshieldWipers|SteeringHandle|Axles|InteriorFloormats|InteriorDoor[LR]06/;
   const limits = [
-    [/WheelFrontLRim/, 3600], [/BrakePad/, 400], [/BodyRearPanelsColor1|BodyPanelsColor2|BodyHood$/, 6200], [/BodyPillars/, 3000], [/BodyDoor[LR]Color1/, 1900], [/BodyWindshieldGasket|Gasket|Taillights/, 300],
-    [/InteriorSeats/, 1300], [/BodyHoodInterior01|InteriorMid|InteriorRearPanels|InteriorCage|InteriorPillar/, 1200], [/BodyRearwindow|BodyWindshield$|BodyDoor.Window$/, 900],
+    [/WheelFrontLRim/, 3600], [/BrakePad/, 400], /* outer skin: keep the edges, or gaps open */ [/BodyRearPanelsColor1|BodyPanelsColor2|BodyHood$/, 8600, true], [/BodyPillars/, 4600, true], [/BodyWindshieldGasket|Gasket|Taillights/, 300],
+    [/InteriorSeats/, 700], [/BodyHoodInterior01|InteriorMid|InteriorRearPanels|InteriorCage|InteriorPillar/, 900], [/BodyRearwindow|BodyWindshield$|BodyDoor.Window$/, 900],
     [/BodyHoodTopgrill/, 1400], [/InteriorSteeringBase|InteriorSteeringCylinder/, 500], [/InteriorDoor.01/, 700],
   ];
   const groups = { body: null, wheel: null, caliper: null, steering: null };
@@ -74,14 +74,14 @@ async function car() {
     if (/^Wheel(FrontR|RearL|RearR)$/.test(name) || drop.test(name)) return;
     let g = group;
     let base = world;
-    if (name === 'WheelFrontL') { g = 'wheel'; base = [...world]; base[12] = 0; base[13] = 0; base[14] = 0; }
+    if (name === 'WheelFrontL') { g = 'wheel'; /* without the steering angle it was posed with */ base = [...parent]; base[12] = 0; base[13] = 0; base[14] = 0; }
     if (name === 'InteriorSteeringCylinder') { g = 'steering'; steerMatrix = world; base = IDENTITY; }
     const mesh = node.getMesh();
     if (mesh) {
       const copy = mesh.clone();
       copy.listPrimitives().forEach((p) => { copy.removePrimitive(p); const q = p.clone(); for (const s of q.listSemantics()) q.setAttribute(s, q.getAttribute(s).clone()); q.setIndices(q.getIndices().clone()); copy.addPrimitive(q); });
       transformMesh(copy, base);
-      for (const [re, n] of limits) if (re.test(name)) reduce(copy, n);
+      for (const [re, n, outer] of limits) if (re.test(name)) reduce(copy, n, outer);
       const target = /BrakePad/.test(name) ? 'caliper' : g;
       const m = doc.createNode(name).setMesh(copy);
       groups[target].addChild(m);

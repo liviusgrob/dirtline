@@ -15,13 +15,13 @@ export interface SkyInfo {
 const SUN_HEADING = MathUtils.degToRad(-108 + 17);
 
 export const LOOK = {
-  exposure: 1.62,
+  exposure: 1.02,
   sunBoost: 1.15,
   /** Extra light from the sky; a clear sky alone leaves shadows very dark. */
   skyBoost: 1.35,
-  fogDensity: 0.0021,
-  fogColor: new Color(0.40, 0.44, 0.50),
-  fogSunColor: new Color(1.75, 1.18, 0.66),
+  fogDensity: 0.0013,
+  fogColor: new Color(0.44, 0.50, 0.60),
+  fogSunColor: new Color(1.9, 1.16, 0.56),
   dustColor: new Color(0.60, 0.475, 0.345),
   shadowFar: 150,
 };

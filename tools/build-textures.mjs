@@ -218,6 +218,21 @@ async function sky() {
   const elevation = (Math.asin(dir[1]) * 180) / Math.PI;
   console.log('sun', dir.map((d) => d.toFixed(4)), 'elevation', elevation.toFixed(1), 'irradiance', sun.map((s) => s.toFixed(2)), 'peak', max.toFixed(0));
 
+  // A group of trees stands before the sky in the photo. Replace it by the sky on
+  // both sides of it, or it floats above our forest.
+  const X0 = 1030, FEATHER = 90;
+  for (let y = 0; y < H * 0.52; y++) {
+    const X1 = Math.round(2700 - 270 * Math.min(1, Math.max(0, (y - 1380) / 120)));
+    const mean = (from) => { const c = [0, 0, 0]; for (let x = from; x < from + 80; x++) for (let k = 0; k < 3; k++) c[k] += data[(y * W + x) * 4 + k] / 80; return c; };
+    const a = mean(X0 - 80), b = mean(X1);
+    for (let x = X0 - FEATHER; x < X1 + FEATHER; x++) {
+      const t = Math.min(1, Math.max(0, (x - X0) / (X1 - X0)));
+      const u = t * t * (3 - 2 * t);
+      const w = Math.min(1, (x - X0 + FEATHER) / FEATHER, (X1 + FEATHER - x) / FEATHER);
+      for (let k = 0; k < 3; k++) { const i = (y * W + x) * 4 + k; data[i] = data[i] * (1 - w) + (a[k] * (1 - u) + b[k] * u) * w; }
+    }
+  }
+
   // Rows from the zenith to 12° below the horizon, brightness range 0..16 in a 1/2.2 curve.
   const rows = Math.round(H * (102 / 180));
   const RANGE = 16;
