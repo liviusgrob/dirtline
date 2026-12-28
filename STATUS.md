@@ -1,13 +1,11 @@
 # STATUS
 
-**Zwischenschritt Leistung, vor Phase 2.** Die Rallycross-Strecke wird erst gebaut, wenn der Leistungstest auf dem Laptop 60 fps erreicht und Livius den Plan freigibt: [docs/TRACK-RALLYCROSS.md](docs/TRACK-RALLYCROSS.md).
+**Phase 2, das Rennen.** Der Streckenplan ist mit fünf Änderungen freigegeben (28.12.2026). Fertig ist die Phase erst, wenn der Laptop 60 fps erreicht.
 
 ## Offen, braucht Livius
 
-- **Leistungstest auf dem Laptop:** https://liviusgrob.github.io/dirtline/?bench=1 öffnen, 33 Sekunden im Vordergrund lassen, Ergebnis kopieren und schicken.
-- Fahrgefühl beurteilen, Fahrwerte mit Taste T verstellen und exportieren.
-- Asset-Liste freigeben: [docs/ASSETS.md](docs/ASSETS.md), Autos und Bäume von Sketchfab in `assets/raw/` laden. Bis dahin fährt ein Platzhalter.
-- Plan der Rallycross-Strecke freigeben, sobald der Test 60 fps erreicht.
+- **Leistungstest auf beiden Rechnern wiederholen:** https://liviusgrob.github.io/dirtline/?bench=1
+- **Modelle von Sketchfab in `assets/raw/`:** Delta, E30, Kiefern und Birken fehlen noch, Livius legt sie einzeln ab. Der Renault 5 ist da und geprüft: Räder und Karosserie sind ein verschweisstes Netz, kein Innenraum, Scheiben nur aufgemalt, nur eine Farbtextur. So ist er als Rennauto unbrauchbar. Ersetzt wird er erst nach Rücksprache.
 
 ## Leistung
 
@@ -22,6 +20,16 @@ Nach dem Umbau mit **acht** Autos auf `medium`, Schatten und Nachbearbeitung mit
 | Motorhaube | 198 | 1,30 Mio. |
 | Cockpit | 200 | 1,23 Mio. |
 
+Messungen von Livius am 28.12.2026 mit acht Autos, vor dem Startfilter und der Einsparung am Boden:
+
+| Rechner | Schnitt | 1 % low | Langsamstes Bild | GPU im Schnitt |
+|---|---|---|---|---|
+| AMD Radeon 860M, 1920 × 998 | 56,6 und 57,2 fps | 30 fps | 85 und 66 ms (Streckenkamera) | 13,8 und 13,4 ms |
+| RTX 4060, 958 × 944, erster Start | – | – | 10229 ms (Verfolger) | – |
+| RTX 4060, zweiter Start | 156 fps | – | 594 ms (Verfolger) | – |
+
+- **Start:** Rennen und Test beginnen erst, wenn der Ladebildschirm weg ist und 30 Bilder hintereinander unter 25 ms lagen, spätestens nach 20 s (`src/render/gate.ts`). Der späte Shader entstand, weil sich alle Schattenwerfer ein Material teilten. Geprüft mit leerem Browserprofil ohne Shader-Cache: Während der Fahrt entsteht nichts mehr. Die Übersetzung durch den Windows-Treiber selbst ist hier nicht prüfbar.
+- **Boden:** Der Bodenshader brauchte an der Streckenkamera 43 % der Bildzeit. Er liest jetzt nur Schichten, die man sieht, und das Sonnenlicht wird einmal statt dreimal gerechnet. Mit Software-Rendering kostet der Boden 42 % weniger, das ganze Bild etwa 30 % weniger. Was davon auf der Grafikkarte ankommt, zeigt erst die Messung.
 - Alle Autos sind Instanzen gemeinsamer Meshes mit drei Detailstufen. Bäume, Gras, Büsche, Steine, Reifen und Betonelemente liegen in `src/render/field.ts`: zellenweise aussortiert, mit LOD und eigenen groben Schattenkörpern pro Kaskade. Gras wirft keinen Schatten.
 - `npm run check:hitches` fährt den Test mit acht Autos im Browser und bricht ab, wenn nach dem Ladebildschirm noch ein Shader, eine Textur oder ein Puffer entsteht. Stand: keiner. Ausnahme ist die Stufe `auto`: Ein Wechsel der Auflösung legt die Bildspeicher neu an.
 - `auto` ist Standard: Bild wie `medium`, Auflösung 55 bis 100 %. Der Leistungstest läuft auf festem `medium`, damit Werte vergleichbar bleiben. Andere Stufe: `?bench=1&q=auto`.
@@ -50,6 +58,7 @@ Nach dem Umbau mit **acht** Autos auf `medium`, Schatten und Nachbearbeitung mit
 
 ## Entscheidungen
 
+- **Fahrgefühl freigegeben** von Livius am 28.12.2026. Die Fahrwerte in `src/sim/tuning.ts` bleiben, wie sie sind. Der autonome Fahrer wird nur über seine Fahrweise schneller.
 - **Bewegungsunschärfe:** Der Alphakanal des Bildes trägt die Nummer des Autos. Jedes Material, das über Autos liegt, muss ihn mit `keepId` stehen lassen, sonst verwischt das Bild falsch.
 - **Website:** https://liviusgrob.github.io/dirtline/ zeigt immer den Stand von `main`. Arbeitszweige werden nur getestet und gebaut, weil die Umgebung `github-pages` nur `main` zulässt.
 - **Pull Requests:** Claude führt sie pro Phase selbständig zusammen (Wunsch vom 28.12.2026). Streckenpläne gibt Livius weiterhin vor dem Bau frei.

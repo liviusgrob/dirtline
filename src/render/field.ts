@@ -3,7 +3,9 @@
 // view are written, nearest level of detail first, into one instance buffer per
 // shape and level. Shadows get their own list per cascade and coarser shapes.
 
-import { DynamicDrawUsage, Frustum, Group, InstancedBufferAttribute, InstancedMesh, Matrix4, Sphere, type BufferGeometry, type Color, type Material, type Object3D, type PerspectiveCamera } from 'three';
+import {
+  DynamicDrawUsage, Frustum, Group, InstancedBufferAttribute, InstancedMesh, Matrix4, Sphere, type BufferGeometry, type Color, type Material, type Object3D, type PerspectiveCamera, type Mesh, MeshDepthMaterial, type MeshStandardMaterial,
+} from 'three';
 import type { ShadowView } from './lighting.ts';
 
 export interface Thing {
@@ -43,6 +45,24 @@ export function castIn(object: Object3D, tiers: number[], visible = true): void 
   object.castShadow = true;
   if (!visible) object.layers.disable(0);
   for (const t of tiers) object.layers.enable(1 + t);
+  if ((object as Mesh).isMesh) (object as Mesh).customDepthMaterial = depthMaterial(object as Mesh);
+}
+
+const depths = new Map<string, MeshDepthMaterial>();
+
+/**
+ * three shares one depth material between all casters and changes it from draw
+ * to draw. Which shader it needs then depends on the order of the objects, and
+ * a new camera angle could compile one in the middle of a race. One material
+ * per kind of caster keeps the shaders fixed.
+ */
+function depthMaterial(mesh: Mesh): MeshDepthMaterial {
+  const m = mesh.material as MeshStandardMaterial;
+  const cut = m.alphaTest > 0;
+  const key = [(mesh as unknown as InstancedMesh).isInstancedMesh === true, m.side, m.map !== null, cut ? m.uuid : ''].join();
+  let d = depths.get(key);
+  if (!d) depths.set(key, d = new MeshDepthMaterial());
+  return d;
 }
 
 const STEPS = 8;

@@ -5,7 +5,7 @@ html, body { margin: 0; height: 100%; background: #0c1113; overflow: hidden; }
 #ui { position: fixed; inset: 0; pointer-events: none; font-variant-numeric: tabular-nums; }
 #ui button, #ui input, #ui a, #ui summary, .tuning, .pause { pointer-events: auto; }
 
-#loading { position: fixed; inset: 0; display: grid; place-content: center; gap: 14px; justify-items: center; background: #0c1113; transition: opacity .5s; }
+#loading { position: fixed; inset: 0; display: grid; place-content: center; gap: 14px; justify-items: center; background: #0c1113; transition: opacity .35s; }
 #loading b { font: italic 900 52px "Arial Black", Arial, sans-serif; }
 #loading .bar { width: 260px; height: 3px; background: #ffffff22; }
 #loading .bar i { display: block; height: 100%; background: var(--hot); transform-origin: left; transform: scaleX(0); }

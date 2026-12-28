@@ -1,7 +1,7 @@
 // Sun with cascaded shadows, sky, reflections and the haze between them.
 
 import {
-  BackSide, Color, DataTexture, EquirectangularReflectionMapping, Frustum, LinearFilter, Mesh, PMREMGenerator, RepeatWrapping, ShaderMaterial,
+  BackSide, Color, DataTexture, EquirectangularReflectionMapping, Frustum, LinearFilter, Mesh, PMREMGenerator, RepeatWrapping, ShaderChunk, ShaderMaterial,
   SphereGeometry, SRGBColorSpace, Texture, Vector3, type Material, type PerspectiveCamera, type Scene, type WebGLProgramParametersWithUniforms, type WebGLRenderer,
 } from 'three';
 import { CSM } from 'three/examples/jsm/csm/CSM.js';
@@ -44,6 +44,7 @@ export class Lighting {
       shadowMapSize: shadowSize, lightDirection: this.sun.clone().negate(), lightIntensity: strength, lightNear: 1, lightFar: 420, lightMargin: SHADOW_REACH,
     });
     this.csm.fade = true;
+    oneSun();
     this.csm.lights.forEach((l, i) => {
       l.color.copy(this.sunColor).multiplyScalar(1 / strength);
       l.shadow.normalBias = [0.02, 0.05, 0.14][i] ?? 0.1;
@@ -143,6 +144,44 @@ export class Lighting {
     }
     this.sky.position.setFromMatrixPosition(camera.matrixWorld);
   }
+}
+
+/**
+ * All cascades belong to one sun. The original computes its light once per
+ * cascade and blends the results; this computes the shadow per cascade and the
+ * light once. Same picture, a third of the code in every shader.
+ */
+function oneSun(): void {
+  const chunk = ShaderChunk.lights_fragment_begin;
+  if (chunk.includes('sunShadow')) return;
+  const from = chunk.indexOf('#pragma unroll_loop_start', chunk.indexOf('float csmy;'));
+  const to = chunk.indexOf('#pragma unroll_loop_end', from);
+  if (from < 0 || to < 0) throw new Error('the cascade shader has changed');
+  ShaderChunk.lights_fragment_begin = `${chunk.slice(0, from)}
+    float sunShadow = 1.0;
+    float part;
+    bool shaded = false;
+    #pragma unroll_loop_start
+    for ( int i = 0; i < NUM_DIR_LIGHT_SHADOWS; i ++ ) {
+      cascade = CSM_cascades[ i ];
+      cascadeCenter = ( cascade.x + cascade.y ) / 2.0;
+      closestEdge = linearDepth < cascadeCenter ? cascade.x : cascade.y;
+      margin = 0.25 * closestEdge * closestEdge;
+      csmx = cascade.x - margin / 2.0;
+      csmy = cascade.y + margin / 2.0;
+      if ( receiveShadow && linearDepth >= csmx && linearDepth < csmy ) {
+        directionalLightShadow = directionalLightShadows[ i ];
+        part = getShadow( directionalShadowMap[ i ], directionalLightShadow.shadowMapSize, directionalLightShadow.shadowIntensity, directionalLightShadow.shadowBias, directionalLightShadow.shadowRadius, vDirectionalShadowCoord[ i ] );
+        if ( UNROLLED_LOOP_INDEX == CSM_CASCADES - 1 && linearDepth > cascadeCenter ) part = mix( 1.0, part, clamp( ( csmy - linearDepth ) / max( margin, 1e-5 ), 0.0, 1.0 ) );
+        sunShadow = shaded ? mix( sunShadow, part, clamp( ( linearDepth - csmx ) / max( margin, 1e-5 ), 0.0, 1.0 ) ) : part;
+        shaded = true;
+      }
+    }
+    #pragma unroll_loop_end
+    getDirectionalLightInfo( directionalLights[ 0 ], directLight );
+    directLight.color *= sunShadow;
+    RE_Direct( directLight, geometryPosition, geometryNormal, geometryViewDir, geometryClearcoatNormal, material, reflectedLight );
+    ${chunk.slice(to + '#pragma unroll_loop_end'.length)}`;
 }
 
 // ---- Haze: distance fog that glows around the sun. It replaces three's fog
