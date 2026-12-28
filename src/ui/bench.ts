@@ -16,6 +16,8 @@ export interface BenchInfo { quality: string; resolution: string; gpu: string; p
 export class Bench {
   camera: CameraName = PLAN[0]!.camera;
   done = false;
+  /** How long the start was held back, and whether that helped. */
+  waited: { waited: number; smooth: boolean } | null = null;
   private time = -LEAD;
   private readonly lead: number[] = [];
   private readonly samples: Sample[] = [];
@@ -79,6 +81,7 @@ export class Bench {
       `1% low      ${(1000 / top(ms, 0.01)).toFixed(0)} fps`,
       `slowest     ${worst.ms.toFixed(1)} ms (${CAMERA_LABEL[worst.camera]}, second ${worst.at.toFixed(0)})`,
       `hitches     ${ms.filter((v) => v > 25).length} frames over 25 ms, ${ms.filter((v) => v > 50).length} over 50 ms`,
+      `start       ${this.waited ? `waited ${(this.waited.waited / 1000).toFixed(1)} s, ${this.waited.smooth ? 'then smooth' : 'still not smooth'}` : 'not held'}`,
       `lead-in     slowest ${Math.max(0, ...this.lead).toFixed(1)} ms`,
       `cameras     ${PLAN.map((p) => `${CAMERA_LABEL[p.camera]} ${(1000 / mean(s.filter((x) => x.camera === p.camera).map((x) => x.ms))).toFixed(1)}`).join(', ')} fps`,
       `cpu         ${mean(s.map((x) => x.cpu)).toFixed(1)} ms average, ${top(s.map((x) => x.cpu), 0.01).toFixed(1)} ms 1% high`,

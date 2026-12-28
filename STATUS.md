@@ -5,7 +5,6 @@
 ## Offen, braucht Livius
 
 - **Leistungstest auf dem Laptop:** https://liviusgrob.github.io/dirtline/?bench=1 öffnen, 33 Sekunden im Vordergrund lassen, Ergebnis kopieren und schicken.
-- Fahrgefühl beurteilen, Fahrwerte mit Taste T verstellen und exportieren.
 - Asset-Liste freigeben: [docs/ASSETS.md](docs/ASSETS.md), Autos und Bäume von Sketchfab in `assets/raw/` laden. Bis dahin fährt ein Platzhalter.
 - Plan der Rallycross-Strecke freigeben, sobald der Test 60 fps erreicht.
 
@@ -50,6 +49,7 @@ Nach dem Umbau mit **acht** Autos auf `medium`, Schatten und Nachbearbeitung mit
 
 ## Entscheidungen
 
+- **Fahrgefühl freigegeben** von Livius am 28.12.2026. Die Fahrwerte in `src/sim/tuning.ts` bleiben, wie sie sind. Der autonome Fahrer wird nur über seine Fahrweise schneller.
 - **Bewegungsunschärfe:** Der Alphakanal des Bildes trägt die Nummer des Autos. Jedes Material, das über Autos liegt, muss ihn mit `keepId` stehen lassen, sonst verwischt das Bild falsch.
 - **Website:** https://liviusgrob.github.io/dirtline/ zeigt immer den Stand von `main`. Arbeitszweige werden nur getestet und gebaut, weil die Umgebung `github-pages` nur `main` zulässt.
 - **Pull Requests:** Claude führt sie pro Phase selbständig zusammen (Wunsch vom 28.12.2026). Streckenpläne gibt Livius weiterhin vor dem Bau frei.

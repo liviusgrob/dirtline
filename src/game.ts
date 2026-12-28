@@ -14,6 +14,7 @@ import { CAMERAS, CAMERA_LABEL, CameraRig, type CameraName } from './render/came
 import { Effects } from './render/effects.ts';
 import { Fields } from './render/field.ts';
 import { Fleet } from './render/fleet.ts';
+import { StartGate } from './render/gate.ts';
 import { Ground, noiseTexture } from './render/ground.ts';
 import { Lighting } from './render/lighting.ts';
 import { LIVERIES } from './render/livery.ts';
@@ -110,7 +111,7 @@ function blend(out: CarState, a: CarState, b: CarState, t: number): void {
   }
 }
 
-export async function start(canvas: HTMLCanvasElement, ui: HTMLElement, options: Options, progress: (share: number, text: string) => void): Promise<void> {
+export async function start(canvas: HTMLCanvasElement, ui: HTMLElement, options: Options, progress: (share: number, text: string) => void, uncover: () => Promise<void>): Promise<void> {
   const level = LEVELS[options.quality];
   const renderer = new WebGLRenderer({ canvas, antialias: false, powerPreference: 'high-performance', stencil: false, depth: false });
   renderer.shadowMap.enabled = true;
@@ -187,6 +188,8 @@ export async function start(canvas: HTMLCanvasElement, ui: HTMLElement, options:
   };
 
   const debug = {
+    /** True once the cars are free to move. */
+    started: false,
     sim, camera, rig, scene, renderer, fleet, hero, post, sheets: LIVERIES,
     draw: () => draw(sim.cars.map((c) => c.state), 0, 0.5),
     /** Photo mode: lets time pass without drawing. */
@@ -310,10 +313,13 @@ export async function start(canvas: HTMLCanvasElement, ui: HTMLElement, options:
   progress(0.85, 'Preparing the graphics');
   await new Promise((r) => setTimeout(r, 20));
   await warmUp(current);
-  progress(1, '');
+  progress(1, 'Get ready');
   const bench = options.bench ? new Bench(ui, { quality: options.quality, resolution: `${pixels()}, window ${size().join(' × ')}, pixel ratio ${window.devicePixelRatio}`, gpu: gpuName(renderer), programs: () => renderer.info.programs?.length ?? 0, scale: () => dynamic?.scale ?? null }) : null;
-  document.addEventListener('visibilitychange', () => { if (!document.hidden) return; if (bench) bench.hidden(); else if (!paused) setPause(true); });
+  document.addEventListener('visibilitychange', () => { if (!document.hidden || !gate.open) { gate.again(); return; } if (bench) bench.hidden(); else if (!paused) setPause(true); });
   last = performance.now();
+  // The cars wait until the loading screen has gone and the picture runs smoothly.
+  const gate = new StartGate(uncover);
+  let waiting = 0;
 
   const tick = (now: number): void => {
     requestAnimationFrame(tick);
@@ -322,6 +328,18 @@ export async function start(canvas: HTMLCanvasElement, ui: HTMLElement, options:
     input.poll();
     if (paused || bench?.done) return;
     const began = performance.now();
+    if (!gate.open) {
+      dynamic?.frame(ms, arrived, clock.available);
+      if (gate.frame(ms)) { rig.set(options.camera); post.cut(); debug.started = true; if (bench) bench.waited = gate; owed = 0; } else {
+        // Every camera has its turn, so nothing is drawn for the first time in the race.
+        if (++waiting % 6 === 0) { rig.set(CAMERAS[(waiting / 6) % CAMERAS.length]!); post.cut(); }
+        arrived.length = 0;
+        if (dynamic) clock.begin();
+        draw(current, 0, 0);
+        clock.end(arrived);
+        return;
+      }
+    }
     if (!bench) dynamic?.frame(ms, arrived, clock.available);
     stats.frame(ms, now);
     // After a long hitch the game continues instead of catching up.

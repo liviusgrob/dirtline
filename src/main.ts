@@ -26,8 +26,12 @@ start(document.getElementById('view') as HTMLCanvasElement, document.getElementB
 }, (share, message) => {
   bar.style.transform = `scaleX(${share})`;
   text.textContent = message;
-}).then(() => {
+}, async () => {
+  // Resolves when nothing covers the picture any more.
   loading.classList.add('done');
+  await new Promise((r) => setTimeout(r, 380));
+  loading.remove();
+}).then(() => {
   if (shot) loading.remove();
 }, (error: unknown) => {
   console.error(error);
