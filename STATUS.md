@@ -19,23 +19,21 @@
 
 ## Messwerte
 
-### 200 Rennen nur mit KI (`npm run sim`, Stufe `hard`, 28.12.2026)
+### 200 Rennen nur mit KI (`npm run sim`, 28.12.2026)
 
-Der Watch-Modus fährt immer auf `hard`. Keine Anpassung war nötig. Ganze Ausgabe: `docs/results/sim-200-hard-2026-12-28.txt`.
+Alle Ziele sind auf jeder Stufe erfüllt, keine Anpassung war nötig. Der Watch-Modus fährt immer auf `hard`. Ganze Ausgaben in `docs/results/`.
 
-| Ziel | Wert | |
-|---|---|---|
-| Kein Fahrer gewinnt mehr als 30 % | 20 % | erfüllt |
-| Jeder gewinnt mindestens einmal | mindestens 7 Siege | erfüllt |
-| Mindestens 2 Führungswechsel pro Rennen | 3,3 | erfüllt |
-| Höchstens 8 Kontakte pro Rennen | 2,7 | erfüllt |
-| Davon höchstens 2 schwere | 0,65 | erfüllt |
-| Ausfall in mindestens 30 % der Rennen | 49 % | erfüllt |
-| Platz 1 und 2 meistens unter 2 s auseinander | in 59 % der Rennen, Median 1,70 s | erfüllt |
+| Ziel | `hard` | `medium` | `easy` |
+|---|---|---|---|
+| Kein Fahrer gewinnt mehr als 30 % | 20 % | 18,5 % | 20,5 % |
+| Jeder gewinnt mindestens einmal, wenigste Siege | 7 | 4 | 4 |
+| Mindestens 2 Führungswechsel pro Rennen | 3,3 | 3,2 | 3,5 |
+| Höchstens 8 Kontakte pro Rennen | 2,7 | 2,9 | 2,7 |
+| Davon höchstens 2 schwere | 0,65 | 0,78 | 0,59 |
+| Ausfall in mindestens 30 % der Rennen | 49 % | 49 % | 38 % |
+| Platz 1 und 2 unter 2 s auseinander | 59 % der Rennen | 56 % | 52 % |
 
-Kontakte sind Mittelwerte: In 6 % der Rennen gab es mehr als zwei schwere, höchstens fünf.
-
-Die Stufen `easy` und `medium` gelten nur, wenn Livius mitfährt. Sie sind nicht auf diese Ziele abgestimmt, die Messung läuft noch.
+Kontakte sind Mittelwerte: Auf `hard` gab es in 6 % der Rennen mehr als zwei schwere, höchstens fünf.
 
 ### Runde und Fahrer
 
@@ -71,6 +69,10 @@ Acht Autos, Stufe `medium`, je 15 Zeitpunkte über 51 s (`npm run check:budget`)
 - Motorhauben- und Cockpitkamera: bei beiden Autos je 105 von 105 Strahlen frei (`npm run check:view`).
 - Staub: Über 32 s im Feld war nie ein Auto verdeckt. Am schlechtesten sichtbar war eines mit 26 % im Cockpit und 32 % in der Verfolgerkamera (`npm run check:dust`).
 
+### Im laufenden Spiel bedient
+
+Im gebauten Spiel mit Chrome: Menü, Autowahl, Rennen gegen die KI vom Start bis zur Rangliste, Bestzeit, Rekord, Geist, «Race again», Pause, «Leave race», Watch bis zur Rangliste und nächstes Rennen. Keine Fehlermeldung. Für den Fahrer sass dabei der autonome Fahrer am Steuer, und die Zeit lief schneller als echt.
+
 ## Entscheide der Nacht, leicht rückgängig zu machen
 
 | Entscheid | Wo ändern |
@@ -80,6 +82,7 @@ Acht Autos, Stufe `medium`, je 15 Zeitpunkte über 51 s (`npm run check:budget`)
 | Test «bleibt auf der Strecke» misst alle Räder statt eines festen Abstands der Automitte | `tests/physics.test.ts` |
 | Bei langer Brennweite zeigen ferne Bäume und Steine etwas früher die gröbere Stufe, sonst lag die Streckenkamera mit 1,81 Mio. Dreiecken über dem Budget | `nearness` in `src/render/field.ts` |
 | Im Startmenü sind Positionsturm und Ampel ausgeblendet | letzte Zeilen in `src/ui/style.css` |
+| Die Meldung «New record» verschwindet, sobald die Rangliste erscheint | letzte Zeilen in `src/ui/style.css` |
 | Der Renault steht nirgends im Spiel, weil es noch kein Fahrerlager gibt | – |
 
 ## Bekannte Schwächen und Fehler
