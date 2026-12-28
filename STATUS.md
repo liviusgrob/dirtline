@@ -58,6 +58,10 @@ Messungen von Livius am 28.12.2026 mit acht Autos, vor dem Startfilter und der E
 
 ## Entscheidungen
 
+- **Umzug nach Phase 2** (Livius, 28.12.2026): Danach geht es auf seinem Windows-PC mit RTX 4060 weiter. Dort entsteht eine PC-Version nur für Windows, mit mehr Grafik und zum Verkauf. Die Web-Version bleibt als begrenzte Demo. Für die PC-Version wird jetzt noch nichts gebaut. Texturgrösse, Objektdichte und Schattenqualität hängen an den Qualitätsstufen, damit später 4K-Texturen dazukommen können.
+- **Entwicklungsautos** (Livius, 28.12.2026): Lancia und BMW werden vor dem Verkauf durch eigene, erfundene Autos ersetzt. Modell, Radpositionen, Kameras und Lackierungen stehen pro Auto in einer Konfigurationsdatei.
+- **Namen:** Im Spiel stehen nur erfundene Namen. Auf der Credits-Seite bleiben die Originalnamen der Modelle.
+- **Übergabe:** Die sechs Punkte dafür stehen in `CLAUDE.md` am Ende von Phase 2 und beginnen erst nach der Abnahme.
 - **Fahrgefühl freigegeben** von Livius am 28.12.2026. Die Fahrwerte in `src/sim/tuning.ts` bleiben, wie sie sind. Der autonome Fahrer wird nur über seine Fahrweise schneller.
 - **Bewegungsunschärfe:** Der Alphakanal des Bildes trägt die Nummer des Autos. Jedes Material, das über Autos liegt, muss ihn mit `keepId` stehen lassen, sonst verwischt das Bild falsch.
 - **Website:** https://liviusgrob.github.io/dirtline/ zeigt immer den Stand von `main`. Arbeitszweige werden nur getestet und gebaut, weil die Umgebung `github-pages` nur `main` zulässt.

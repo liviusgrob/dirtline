@@ -12,6 +12,13 @@ In keinem Modus gibt es eine Maussteuerung.
 Die bisherige Version ist nur Referenz für Idee und Name: https://break-the-scroll-livius.liviusgrob.chatgpt.site
 Übernimm ihren Code nicht.
 
+## Web-Demo und PC-Version
+
+- Nach Phase 2 zieht das Projekt auf den Windows-PC von Livius mit RTX 4060 um. Dort entsteht eine PC-Version nur für Windows, mit mehr Grafik und zum Verkauf. Die Web-Version bleibt als begrenzte Demo.
+- Für die PC-Version wird jetzt noch nichts gebaut. Texturgrösse, Objektdichte und Schattenqualität bleiben über Qualitätsstufen einstellbar, damit später 4K-Texturen dazukommen können.
+- Lancia und BMW sind nur Entwicklungsautos und werden vor dem Verkauf durch eigene, erfundene Autos ersetzt. Modell, Radpositionen, Kameras und Lackierungen stehen deshalb pro Auto in einer Konfigurationsdatei.
+- Im Spiel stehen nur erfundene Namen. Auf der Credits-Seite bleiben die Originalnamen der Modelle.
+
 ## So arbeitest du
 
 1. Arbeite in Phasen. Führe den Pull Request jeder Phase selbständig auf GitHub zusammen und mach mit der nächsten weiter, bis das vollständige Spiel auf der GitHub-Website spielbar und anschaubar ist. Ein «weiter» von mir ist dafür nicht nötig. Was nur ich messen oder beurteilen kann, bleibt in `STATUS.md` offen, bis ich es gemeldet habe. Den Plan jeder Strecke gebe ich weiterhin vor dem Bau frei.
@@ -121,6 +128,15 @@ Acht Fahrer, eine ganze Strecke, sechs Runden. Ich fahre gegen die KI mit drei S
 - in mindestens 30 Prozent der Rennen fällt jemand aus
 - der Abstand zwischen Platz 1 und 2 im Ziel liegt meistens unter zwei Sekunden
 
+### Übergabe, wenn Phase 2 abgenommen ist
+
+1. Alles zusammenführen und prüfen, dass `main` fehlerfrei baut.
+2. `docs/LICENSES.md`: jedes Asset, jeder Sound und jede Bibliothek mit Lizenz. Markieren, was für ein verkauftes Spiel nicht erlaubt oder unklar ist.
+3. `docs/SETUP-WINDOWS.md`: benötigte Programme mit Versionen, alle Befehle vom Klonen bis zum Start und Skripte, die unter Windows nicht laufen.
+4. `STATUS.md`: was fertig ist, bekannte Fehler, offene Punkte, letzte Messwerte.
+5. Auflisten, was nur in der Cloud-Umgebung liegt.
+6. Livius eine kurze Zusammenfassung zum Weitergeben schreiben.
+
 ## Phase 3: Kameras und TV-Regie
 
 Beim Fahren gibt es Verfolger-, Motorhauben- und Cockpitkamera ohne automatische Schnitte. Die TV-Regie läuft im Watch-Modus und in der Wiederholung nach dem Rennen.
@@ -169,4 +185,4 @@ Eine Technik kommt nur hinein, wenn man sie im Screenshot sieht und sie das Bild
 
 ## Pflege
 
-Führe neben diesem Auftrag `STATUS.md` mit aktueller Phase, offenen Punkten und Entscheidungen. Stand dieses Auftrags: Planänderung «spielbares Rennspiel», Dezember 2026. Der ursprüngliche Wortlaut steht im ersten Commit.
+Führe neben diesem Auftrag `STATUS.md` mit aktueller Phase, offenen Punkten und Entscheidungen. Stand dieses Auftrags: Entscheid «Web-Demo und PC-Version», 28. Dezember 2026. Der ursprüngliche Wortlaut steht im ersten Commit.
