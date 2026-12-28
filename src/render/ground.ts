@@ -6,6 +6,7 @@ import {
 import { clamp, smoothstep } from '../sim/math.ts';
 import { fbm2, makeRng } from '../sim/rng.ts';
 import type { Track, TrackPoint } from '../sim/track.ts';
+import { nearness } from './field.ts';
 import type { Lighting } from './lighting.ts';
 
 /** 0 = green, 1 = dry. Ground, grass and dust all use this. */
@@ -50,7 +51,7 @@ export class Ground {
 
   /** Coarser triangles for the tiles further away. */
   update(camera: PerspectiveCamera, detail: number): void {
-    const zoom = Math.tan((camera.fov * Math.PI) / 360) / 0.577 / detail;
+    const zoom = nearness(camera) / detail;
     for (const { mesh, lods, near, far } of this.tiles) {
       const b = mesh.geometry.boundingSphere!;
       const d = Math.max(0, b.center.distanceTo(camera.position) - b.radius) * zoom;
