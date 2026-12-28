@@ -128,6 +128,8 @@ export interface TrackPoint {
 }
 
 const DS = 0.5;
+/** Distance of the side lanes from the middle of the road: two cars fit. */
+const LANE = 1.35;
 const CELL = 4;
 
 export class Track {
@@ -237,6 +239,23 @@ export class Track {
 
     this.main = this.solveLine(false);
     this.jokerLine = def.joker ? this.solveLine(true) : this.main;
+  }
+
+  private sides?: { left: RacingLine; right: RacingLine };
+  /** Best ways around on the left and on the right half: room for two cars side by side. */
+  get lanes(): { left: RacingLine; right: RacingLine } {
+    return (this.sides ??= { left: this.solveLine(false, 1), right: this.solveLine(false, -1) });
+  }
+
+  /** Crests that throw a car into the air. */
+  get jumps(): number[] {
+    const out: number[] = [];
+    const h = (s: number): number => this.sample(this.elevation, s);
+    for (let s = 8; s < this.length - 8; s += 1) {
+      const bend = (h(s - 4) - 2 * h(s) + h(s + 4)) / 16;
+      if (bend < -0.013 && (out.length === 0 || s - out[out.length - 1]! > 30)) out.push(s);
+    }
+    return out;
   }
 
   get closed(): boolean {
@@ -417,7 +436,7 @@ export class Track {
    * bend is opened from the outside over the apex to the outside. Solved from
    * coarse to fine, because on the fine grid alone wide changes take for ever.
    */
-  private solveLine(joker: boolean): RacingLine {
+  private solveLine(joker: boolean, side = 0): RacingLine {
     const n = this.count - 1;
     const { closed } = this;
     const ROOM = 1.9;
@@ -426,7 +445,7 @@ export class Track {
     for (let i = 0; i <= n; i++) {
       const s = i * DS;
       const half = this.def.halfWidth - ROOM;
-      low[i] = -half; high[i] = half;
+      low[i] = side > 0 ? LANE : -half; high[i] = side < 0 ? -LANE : half;
       if (!joker || !j || s < j.from || s > j.to) continue;
       const off = this.jokerOffset[i]!;
       // Lane and road are one surface until the island begins.

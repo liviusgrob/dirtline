@@ -4,8 +4,8 @@
 import RAPIER from '@dimforge/rapier3d-compat';
 import { CARS } from './cars.ts';
 import { Car, NEUTRAL, type Assists, type CarInput, type CarState } from './car.ts';
-import { Driver } from './driver.ts';
-import { v3, yawQuat } from './math.ts';
+import { Driver, following, NO_ORDERS } from './driver.ts';
+import { dot, rotate, smoothstep, sub, v3, yawQuat } from './math.ts';
 import { Track, type TrackDef } from './track.ts';
 import { defaultTuning, type Tuning } from './tuning.ts';
 
@@ -19,6 +19,17 @@ export interface Obstacle {
   /** Box: half size x/y/z. Post: radius, half height. */
   size: [number, number, number];
   y: number;
+}
+
+export interface Hit {
+  car: number;
+  /** The other car, or -1 for something solid. */
+  other: number;
+  /** Change of speed in m/s within this step. */
+  power: number;
+  /** Direction of the push in the frame of the car: x = from the right, z = from behind. */
+  side: number;
+  along: number;
 }
 
 export interface SimOptions {
@@ -38,6 +49,36 @@ export function initPhysics(): Promise<void> {
   return (ready ??= RAPIER.init());
 }
 
+const known = new WeakMap<Track, Float32Array>();
+
+/** Fine heights near the road, coarse ones in the country. Shared by all races on a track. */
+function groundHeights(track: Track, minX: number, minZ: number, nx: number, nz: number): Float32Array {
+  const ready = known.get(track);
+  if (ready) return ready;
+  const out = new Float32Array((nx + 1) * (nz + 1));
+  const STEP = 8;
+  const mx = Math.ceil(nx / STEP), mz = Math.ceil(nz / STEP);
+  const at = (ix: number, iz: number): [number, number] => [minX + ix * GROUND_CELL, minZ + iz * GROUND_CELL];
+  const h = new Float64Array((mx + 1) * (mz + 1)), e = new Float64Array(h.length);
+  for (let i = 0; i <= mx; i++) for (let k = 0; k <= mz; k++) {
+    const [x, z] = at(i * STEP, k * STEP);
+    const p = track.locate(x, z);
+    h[k + i * (mz + 1)] = track.height(x, z, p);
+    e[k + i * (mz + 1)] = p.edge;
+  }
+  for (let ix = 0; ix <= nx; ix++) {
+    const i = Math.min(Math.floor(ix / STEP), mx - 1), u = ix / STEP - i;
+    for (let iz = 0; iz <= nz; iz++) {
+      const k = Math.min(Math.floor(iz / STEP), mz - 1), w = iz / STEP - k;
+      const a = k + i * (mz + 1), b = a + mz + 1;
+      if (track.closed && Math.min(e[a]!, e[a + 1]!, e[b]!, e[b + 1]!) > 18) out[iz + ix * (nz + 1)] = (h[a]! * (1 - w) + h[a + 1]! * w) * (1 - u) + (h[b]! * (1 - w) + h[b + 1]! * w) * u;
+      else out[iz + ix * (nz + 1)] = track.height(...at(ix, iz));
+    }
+  }
+  known.set(track, out);
+  return out;
+}
+
 export class Sim {
   readonly track: Track;
   readonly tuning: Tuning;
@@ -52,6 +93,8 @@ export class Sim {
   lastRun: number | null = null;
   bestRun: number | null = null;
 
+  /** Hits of the last step, for damage, sparks and sound. */
+  readonly hits: Hit[] = [];
   private readonly events = new RAPIER.EventQueue(true);
   private readonly byCollider = new Map<number, Car>();
   private previousS = 0;
@@ -115,26 +158,59 @@ export class Sim {
   }
 
   autoInput(index = 0): CarInput {
-    return this.drivers[index]!.drive(this.cars[index]!, this.cars);
+    const car = this.cars[index]!;
+    return this.drivers[index]!.drive(car, this.cars.length > 1 ? { ...NO_ORDERS, limit: following(car, this.cars) } : NO_ORDERS);
   }
 
   /** One input per car; cars without one roll out. */
   step(input: CarInput | CarInput[] = NEUTRAL): CarState {
     const inputs = Array.isArray(input) ? input : [input];
     this.world.gravity = v3(0, -this.tuning.gravity, 0);
+    if (this.cars.length > 1) this.slipstream();
     this.cars.forEach((c, i) => c.update(inputs[i] ?? NEUTRAL, DT));
     this.world.step(this.events);
+    this.hits.length = 0;
     this.events.drainContactForceEvents((e) => {
-      const hit = (e.totalForceMagnitude() * DT) / this.tuning.mass;
-      for (const h of [e.collider1(), e.collider2()]) {
-        const c = this.byCollider.get(h);
-        if (c) c.state.impact = Math.max(c.state.impact, hit);
+      const power = (e.totalForceMagnitude() * DT) / this.tuning.mass;
+      const f = e.totalForce();
+      const [a, b] = [e.collider1(), e.collider2()].map((h) => this.byCollider.get(h));
+      for (const [c, o] of [[a, b], [b, a]] as const) {
+        if (!c) continue;
+        c.state.impact = Math.max(c.state.impact, power);
+        // The reported force has no fixed sign: point it from the other body to this one.
+        const q = c.state.rotation;
+        const left = rotate(q, v3(1, 0, 0)), fwd = rotate(q, v3(0, 0, 1));
+        let side = dot(v3(f.x, f.y, f.z), left), along = dot(v3(f.x, f.y, f.z), fwd);
+        const size = Math.hypot(side, along) || 1;
+        const v = c.state.velocity;
+        const towards = o ? dot(sub(c.state.position, o.state.position), v3(f.x, 0, f.z)) : -(f.x * v.x + f.z * v.z);
+        const sign = towards < 0 ? -1 : 1;
+        side = (sign * side) / size; along = (sign * along) / size;
+        this.hits.push({ car: this.cars.indexOf(c), other: o ? this.cars.indexOf(o) : -1, power, side, along });
       }
     });
     for (const c of this.cars) c.finish();
     this.tick++;
     this.time_run();
     return this.car.state;
+  }
+
+  /** Behind another car the air is already moving: less drag, for everyone. */
+  private slipstream(): void {
+    for (const c of this.cars) {
+      const p = c.state.position;
+      const f = rotate(c.state.rotation, v3(0, 0, 1));
+      let shelter = 0;
+      if (c.state.speed > 15) for (const o of this.cars) {
+        if (o === c || o.state.speed < 12) continue;
+        const dx = o.state.position.x - p.x, dz = o.state.position.z - p.z;
+        const ahead = dx * f.x + dz * f.z;
+        if (ahead < 3 || ahead > 28) continue;
+        const beside = Math.abs(dx * f.z - dz * f.x);
+        shelter = Math.max(shelter, (1 - smoothstep(9, 28, ahead)) * (1 - smoothstep(0.8, 2.4, beside)));
+      }
+      c.wake = 1 - 0.55 * shelter;
+    }
   }
 
   private time_run(): void {
@@ -163,12 +239,7 @@ export class Sim {
     const minX = b.minX + inset, minZ = b.minZ + inset;
     const nx = Math.ceil((b.maxX - inset - minX) / GROUND_CELL);
     const nz = Math.ceil((b.maxZ - inset - minZ) / GROUND_CELL);
-    const heights = new Float32Array((nx + 1) * (nz + 1));
-    for (let ix = 0; ix <= nx; ix++) {
-      for (let iz = 0; iz <= nz; iz++) {
-        heights[iz + ix * (nz + 1)] = this.track.height(minX + ix * GROUND_CELL, minZ + iz * GROUND_CELL);
-      }
-    }
+    const heights = groundHeights(this.track, minX, minZ, nx, nz);
     const w = nx * GROUND_CELL;
     const l = nz * GROUND_CELL;
     this.world.createCollider(

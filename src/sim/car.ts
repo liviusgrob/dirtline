@@ -37,6 +37,21 @@ export interface WheelState {
   surface: SurfaceId;
 }
 
+/** What is broken, 0 = fine, 1 = gone. Same rules for player and AI. */
+export interface Damage {
+  front: number;
+  rear: number;
+  left: number;
+  right: number;
+  /** Bent steering: the car pulls to one side (radians, positive = left). */
+  bent: number;
+  /** Share of the engine power that is lost. */
+  engine: number;
+  /** Grip lost per wheel, a flat tyre is 0.45. */
+  tyres: [number, number, number, number];
+}
+export const undamaged = (): Damage => ({ front: 0, rear: 0, left: 0, right: 0, bent: 0, engine: 0, tyres: [0, 0, 0, 0] });
+
 export interface CarState {
   position: V3;
   rotation: Q4;
@@ -72,6 +87,9 @@ export class Car {
   readonly body: RAPIER.RigidBody;
   readonly collider: RAPIER.Collider;
   readonly state: CarState;
+  readonly damage: Damage = undamaged();
+  /** Share of the air drag left in the slipstream of another car. */
+  wake = 1;
   /** Hard point height above the car origin; the renderer needs it. */
   hardPointY = 0;
 
@@ -206,7 +224,7 @@ export class Car {
     const help = this.assists.steering ? t.steerHelp * clamp(drift, -0.9, 0.9) : 0;
     st.steerRange = range;
     st.steerAid = help;
-    st.steer = clamp(this.steerInput * range + help, -lock, lock);
+    st.steer = clamp(this.steerInput * range + help + this.damage.bent, -lock, lock);
 
     // ---- Suspension.
     this.controller.updateVehicle(dt);
@@ -245,7 +263,7 @@ export class Car {
     st.rpm += (engineRpm - st.rpm) * (1 - Math.exp(-dt * 22));
     const curve = smoothstep(500, 3600, engineRpm) * (1 - 0.3 * smoothstep(maxRpm * 0.86, maxRpm, engineRpm));
     const torque = Math.min(t.engineTorque * curve, (t.enginePower * 1000) / (engineRpm / toRpm));
-    let drive = this.shiftLeft > 0 || wheelRpm > maxRpm ? 0 : torque * throttle * ratio * 0.92;
+    let drive = this.shiftLeft > 0 || wheelRpm > maxRpm ? 0 : torque * throttle * ratio * 0.92 * (1 - this.damage.engine);
     if (throttle < 0.05 && driven > 2) drive = -t.engineBrake * ratio * Math.min(1, driven / 15);
     if (this.reverse) drive *= -0.55;
     if (input.handbrake) drive *= 0.35;
@@ -278,7 +296,7 @@ export class Car {
         vSide = dot(vel, dirSide);
         const at = this.track.locate(point.x, point.z);
         w.surface = this.track.surface(at, point.x, point.z);
-        grip = this.gripOf(w.surface) * (front ? t.gripFront : t.gripRear);
+        grip = this.gripOf(w.surface) * (front ? t.gripFront : t.gripRear) * (1 - this.damage.tyres[i as 0 | 1 | 2 | 3]);
       }
 
       const radius = this.spec.wheelRadius;
@@ -326,7 +344,7 @@ export class Car {
     // ---- Air, and the assists that act on the whole car.
     const v = length(st.velocity);
     const q = 0.5 * 1.2 * v;
-    this.body.applyImpulse(scale(st.velocity, -q * t.dragArea * dt), true);
+    this.body.applyImpulse(scale(st.velocity, -q * t.dragArea * this.wake * dt), true);
     if (grounded > 0) this.body.applyImpulse(scale(up, -q * v * t.downforce * dt), true);
     else {
       // The driver balances the car with throttle and brake; keep the nose along the flight path.
