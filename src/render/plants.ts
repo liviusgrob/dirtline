@@ -1,19 +1,21 @@
 // Trees from branch cards, grass and shrubs. Leaves let the low sun through.
 
 import {
-  BufferAttribute, BufferGeometry, Color, DoubleSide, FrontSide, Group, InstancedMesh, Matrix4, Mesh, MeshStandardMaterial, Quaternion, Vector3, type Material, type Texture,
+  BufferAttribute, BufferGeometry, Color, DoubleSide, Group, Matrix4, Mesh, MeshDepthMaterial, MeshStandardMaterial, Quaternion, RGBADepthPacking, Vector3, type Material, type Texture,
 } from 'three';
 import type { GLTF } from 'three/examples/jsm/loaders/GLTFLoader.js';
+import { mergeGeometries } from 'three/examples/jsm/utils/BufferGeometryUtils.js';
 import { clamp, lerp, smoothstep } from '../sim/math.ts';
 import { fbm2, makeRng, noise2, type Rng } from '../sim/rng.ts';
 import type { Track } from '../sim/track.ts';
+import type { Fields, Thing } from './field.ts';
 import { dryness, visualHeight } from './ground.ts';
 import type { Lighting, ShaderPatch } from './lighting.ts';
 
 export const wind = { value: 0 };
 
 /** Light that shines through a leaf when the sun is behind it. */
-function leafPatch(key: string, translucency: number, tint: string, sway: number): ShaderPatch {
+function leafPatch(key: string, translucency: number, tint: string, sway: number, bark?: Texture): ShaderPatch {
   return {
     key,
     apply(shader) {
@@ -26,6 +28,14 @@ function leafPatch(key: string, translucency: number, tint: string, sway: number
             float gust = sin(uWind * 1.3 + root.x * 0.11 + root.z * 0.07) + 0.5 * sin(uWind * 3.1 + root.x * 0.9 + position.x * 3.0);
             transformed.xz += vec2(0.8, 0.35) * gust * aFlex * ${sway.toFixed(3)};
           #endif`);
+      if (bark) {
+        // Trunk and crown are one mesh: aBark tells the trunk from the leaves.
+        shader.uniforms.tBark = { value: bark };
+        shader.vertexShader = shader.vertexShader.replace('#include <common>', '#include <common>\nattribute float aBark; varying float vBark;').replace('#include <begin_vertex>', '#include <begin_vertex>\nvBark = aBark;');
+        shader.fragmentShader = shader.fragmentShader
+          .replace('#include <common>', '#include <common>\nvarying float vBark; uniform sampler2D tBark;')
+          .replace('#include <map_fragment>', 'diffuseColor *= vBark > 0.5 ? vec4(texture2D(tBark, vMapUv).rgb * vec3(0.69, 0.578, 0.479), 1.0) : texture2D(map, vMapUv);');
+      }
       shader.fragmentShader = shader.fragmentShader
         .replace('#include <lights_physical_pars_fragment>', /* glsl */`#include <lights_physical_pars_fragment>
           void RE_Direct_Leaf(const in IncidentLight light, const in vec3 p, const in vec3 n, const in vec3 v, const in vec3 cn, const in PhysicalMaterial mat, inout ReflectedLight r) {
@@ -33,7 +43,7 @@ function leafPatch(key: string, translucency: number, tint: string, sway: number
             float front = clamp((ndl + 0.35) / 1.35, 0.0, 1.0);
             float through = clamp((-ndl + 0.5) / 1.5, 0.0, 1.0);
             float toward = pow(clamp(dot(-v, light.direction), 0.0, 1.0), 5.0);
-            vec3 trans = mat.diffuseColor * ${tint} * (0.45 * through + 1.5 * toward) * ${translucency.toFixed(2)};
+            vec3 trans = mat.diffuseColor * ${tint} * (0.45 * through + 1.5 * toward) * ${translucency.toFixed(2)}${bark ? ' * (1.0 - vBark)' : ''};
             r.directDiffuse += light.color * RECIPROCAL_PI * (mat.diffuseColor * front + trans);
           }
           #undef RE_Direct
@@ -84,7 +94,7 @@ function card(b: Builder, root: Vector3, dir: Vector3, side: Vector3, len: numbe
 
 function trunk(height: number, radius: number, sides: number, lean: number): BufferGeometry {
   const b = builder();
-  const rings = 5;
+  const rings = sides > 5 ? 5 : 2;
   for (let r = 0; r <= rings; r++) {
     const t = r / rings;
     const rad = radius * (1 - 0.93 * t) * (r === 0 ? 1.35 : 1);
@@ -103,9 +113,16 @@ function trunk(height: number, radius: number, sides: number, lean: number): Buf
   return toGeometry(b);
 }
 
-interface TreeShape { crown: BufferGeometry; trunk: BufferGeometry }
+/** Crown and trunk in one mesh. */
+function join(crown: BufferGeometry, stem: BufferGeometry): BufferGeometry {
+  const g = mergeGeometries([crown, stem])!;
+  const flag = new Float32Array(g.getAttribute('position').count);
+  flag.fill(1, crown.getAttribute('position').count);
+  g.setAttribute('aBark', new BufferAttribute(flag, 1));
+  return g;
+}
 
-function makeTree(kind: 'fir' | 'pine', seed: number, detail: number): TreeShape {
+function makeTree(kind: 'fir' | 'pine', seed: number, detail: number): BufferGeometry {
   const rnd = makeRng(seed);
   const b = builder();
   const height = kind === 'fir' ? 11.5 : 12.5;
@@ -146,7 +163,7 @@ function makeTree(kind: 'fir' | 'pine', seed: number, detail: number): TreeShape
     place(0.96, 1.3, 1.3, 0, 1.0, 1, rnd() * 6.28);
     place(0.96, 1.3, 1.3, 0, 1.0, 1, rnd() * 6.28);
   }
-  return { crown: toGeometry(b), trunk: trunk(height * 0.98, kind === 'fir' ? 0.17 : 0.2, detail > 0.5 ? 9 : 5, lean) };
+  return join(toGeometry(b), trunk(height * 0.98, kind === 'fir' ? 0.17 : 0.2, detail > 0.5 ? 9 : 4, lean));
 }
 
 export interface TreeSpot { x: number; z: number; scale: number; yaw: number; kind: number; edge: number }
@@ -184,69 +201,57 @@ export function treeSpots(track: Track, seed: number, sun: { x: number; z: numbe
 
 const UP = new Vector3(0, 1, 0);
 
-/** Splits instances into map squares so the camera can skip most of them. */
-function scatter(group: Group, geometry: BufferGeometry, material: Material, items: { m: Matrix4; c: Color }[], size: number, cast: boolean): void {
-  const cells = new Map<string, { m: Matrix4; c: Color }[]>();
-  for (const it of items) {
-    const e = it.m.elements;
-    const key = `${Math.floor(e[12]! / size)},${Math.floor(e[14]! / size)}`;
-    (cells.get(key) ?? cells.set(key, []).get(key)!).push(it);
-  }
-  for (const list of cells.values()) {
-    const mesh = new InstancedMesh(geometry, material, list.length);
-    list.forEach((it, i) => { mesh.setMatrixAt(i, it.m); mesh.setColorAt(i, it.c); });
-    mesh.castShadow = cast;
-    mesh.receiveShadow = true;
-    mesh.computeBoundingSphere();
-    group.add(mesh);
-  }
-}
-
 export interface PlantOptions { grass: number }
 
 export class Plants {
   readonly group = new Group();
 
-  constructor(track: Track, lighting: Lighting, spots: TreeSpot[], tex: { treeCards: Texture; grassCards: Texture; bark: Texture }, models: { shrub: GLTF; dryGrass: GLTF }, options: PlantOptions) {
-    this.trees(track, lighting, spots, tex);
-    if (options.grass > 0) this.grass(track, lighting, tex.grassCards, options.grass);
-    this.details(track, lighting, models, options.grass);
+  constructor(track: Track, lighting: Lighting, fields: Fields, spots: TreeSpot[], tex: { treeCards: Texture; grassCards: Texture; bark: Texture }, models: { shrub: GLTF; dryGrass: GLTF }, options: PlantOptions) {
+    this.trees(track, lighting, fields, spots, tex);
+    if (options.grass > 0) this.grass(track, lighting, fields, tex.grassCards, options.grass);
+    this.details(track, lighting, fields, models, options.grass);
   }
 
-  private trees(track: Track, lighting: Lighting, spots: TreeSpot[], tex: { treeCards: Texture; bark: Texture }): void {
-    const leaves = lighting.setup(new MeshStandardMaterial({ map: tex.treeCards, alphaTest: 0.36, side: DoubleSide, roughness: 0.8 }), leafPatch('tree', 0.5, 'vec3(1.25,1.2,0.5)', 0.012));
+  private trees(track: Track, lighting: Lighting, fields: Fields, spots: TreeSpot[], tex: { treeCards: Texture; bark: Texture }): void {
+    const leaves = lighting.setup(new MeshStandardMaterial({ map: tex.treeCards, alphaTest: 0.36, side: DoubleSide, roughness: 0.8 }), leafPatch('tree', 0.5, 'vec3(1.25,1.2,0.5)', 0.012, tex.bark));
     // Keep crown normals as built: with DoubleSide three would flip them per face.
     unflip(leaves);
-    const bark = lighting.setup(new MeshStandardMaterial({ map: tex.bark, roughness: 0.95, color: 0xd8c8b8, side: FrontSide }));
+    const depth = new MeshDepthMaterial({ depthPacking: RGBADepthPacking });
+    depth.onBeforeCompile = (shader) => {
+      shader.vertexShader = shader.vertexShader.replace('#include <common>', '#include <common>\nattribute float aBark; varying float vBark;').replace('#include <begin_vertex>', '#include <begin_vertex>\nvBark = aBark;');
+      shader.fragmentShader = shader.fragmentShader.replace('#include <common>', '#include <common>\nvarying float vBark;').replace('#include <map_fragment>', '#include <map_fragment>\ndiffuseColor.a = max(diffuseColor.a, vBark);');
+    };
     const kinds = ['fir', 'fir', 'fir', 'pine', 'pine'] as const;
-    for (const near of [true, false]) {
-      kinds.forEach((kind, k) => {
-        const shape = makeTree(kind, 300 + k * 7, near ? 1 : 0.22);
-        const items = spots.filter((s) => s.kind === k && s.edge < 34 === near).map((s) => {
-          const y = track.height(s.x, s.z);
-          const m = new Matrix4().compose(new Vector3(s.x, y - 0.1, s.z), new Quaternion().setFromAxisAngle(UP, s.yaw), new Vector3(s.scale, s.scale * (0.92 + 0.2 * ((s.yaw * 7) % 1)), s.scale));
-          const v = 0.78 + 0.4 * ((s.yaw * 13) % 1);
-          return { m, c: new Color(v * (0.95 + 0.2 * ((s.yaw * 5) % 1)), v, v * 0.92) };
-        });
-        scatter(this.group, shape.crown, leaves, items, near ? 64 : 100, true);
-        scatter(this.group, shape.trunk, bark, items, near ? 64 : 100, near);
-      });
-    }
+    const full = kinds.map((kind, k) => makeTree(kind, 300 + k * 7, 1));
+    const far = kinds.map((kind, k) => makeTree(kind, 300 + k * 7, 0.22));
+    const things: Thing[] = spots.map((s) => {
+      const v = 0.78 + 0.4 * ((s.yaw * 13) % 1);
+      return {
+        m: new Matrix4().compose(new Vector3(s.x, track.height(s.x, s.z) - 0.1, s.z), new Quaternion().setFromAxisAngle(UP, s.yaw), new Vector3(s.scale, s.scale * (0.92 + 0.2 * ((s.yaw * 7) % 1)), s.scale)),
+        c: new Color(v * (0.95 + 0.2 * ((s.yaw * 5) % 1)), v, v * 0.92), shape: s.kind,
+      };
+    });
+    fields.add(things, {
+      name: 'trees', size: 24, material: leaves, order: 4,
+      levels: [{ shapes: full, to: 30 }, { shapes: far, to: Infinity }],
+      casters: [far, far, far], casterDepth: depth,
+    }, this.group);
   }
 
   /** Patches of grass tufts. The dry variant follows the dry ground texture. */
-  private grass(track: Track, lighting: Lighting, cards: Texture, density: number): void {
+  private grass(track: Track, lighting: Lighting, fields: Fields, cards: Texture, density: number): void {
     const material = lighting.setup(new MeshStandardMaterial({ map: cards, alphaTest: 0.34, side: DoubleSide, roughness: 0.9 }), leafPatch('grass', 0.6, 'vec3(1.12,1.05,0.7)', 0.05));
     unflip(material);
     const rnd = makeRng(977);
     const size = 1.5;
-    const shapes: BufferGeometry[] = [];
-    for (const row of [0, 1]) for (let i = 0; i < 2; i++) shapes.push(tuftPatch(makeRng(60 + row * 10 + i), size, row === 1, 26));
-    const lists: { m: Matrix4; c: Color }[][] = shapes.map(() => []);
+    // Fewer and wider tufts with distance; the first tufts are the same ones.
+    const shapes = (count: number, wide: number): BufferGeometry[] => [0, 1].flatMap((row) => [0, 1].map((i) => tuftPatch(makeRng(60 + row * 10 + i), size, row === 1, count, wide)));
+    const things: Thing[] = [];
     const { minX, maxX, minZ, maxZ } = track.bounds;
     const normal = new Vector3();
     const q = new Quaternion();
     const turn = new Quaternion();
+    const rnd2 = makeRng(978);
     for (let gx = minX; gx < maxX; gx += size) {
       for (let gz = minZ; gz < maxZ; gz += size) {
         const x = gx + rnd() * 0.6;
@@ -269,28 +274,32 @@ export class Plants {
         const v = 0.72 + 0.4 * vary;
         const kind = (dry + (vary - 0.5) * 0.5 > 0.5 ? 2 : 0) + Math.floor(yaw) % 2;
         const dusty = 1 - smoothstep(1, 9, at.edge);
-        lists[kind]!.push({ m, c: kind > 1 ? new Color(v * 0.74, v * 0.74, v * 0.92) : new Color(v * lerp(0.92, 1.05, dusty), v * lerp(0.95, 0.94, dusty), v * lerp(0.95, 0.86, dusty)) });
+        things.push({ m, shape: kind, rank: rnd2(), c: kind > 1 ? new Color(v * 0.74, v * 0.74, v * 0.92) : new Color(v * lerp(0.92, 1.05, dusty), v * lerp(0.95, 0.94, dusty), v * lerp(0.95, 0.86, dusty)) });
       }
     }
-    lists.forEach((list, i) => scatter(this.group, shapes[i]!, material, list, 34, false));
+    fields.add(things, {
+      name: 'grass', size: 12, material, order: 6,
+      levels: [{ shapes: shapes(26, 1), to: 16 }, { shapes: shapes(13, 1.35), to: 42 }, { shapes: shapes(7, 1.75), to: 150, share: (d) => 1.2 - d / 190 }],
+    }, this.group);
   }
 
-  private details(track: Track, lighting: Lighting, models: { shrub: GLTF; dryGrass: GLTF }, density: number): void {
+  private details(track: Track, lighting: Lighting, fields: Fields, models: { shrub: GLTF; dryGrass: GLTF }, density: number): void {
     const rnd = makeRng(1234);
     const { minX, maxX, minZ, maxZ } = track.bounds;
-    const sets: [GLTF, number, number, number, number, number, string][] = [
+    const sets: [GLTF, number, number, number, number, number, string, number[]][] = [
       // model, tries, min edge, max edge, scale from, scale to, shader key
-      [models.shrub, 1500 * density, 4, 40, 2.2, 5.2, 'shrub'],
-      [models.dryGrass, 5200 * density, 1.2, 16, 0.9, 2.1, 'drygrass'],
+      [models.shrub, 1500 * density, 4, 40, 2.2, 5.2, 'shrub', [13, 36, 160]],
+      [models.dryGrass, 5200 * density, 1.2, 16, 0.9, 2.1, 'drygrass', [9, 24, 85]],
     ];
-    for (const [gltf, tries, lo, hi, s0, s1, key] of sets) {
-      const meshes: Mesh[] = [];
+    for (const [gltf, tries, lo, hi, s0, s1, key, reach] of sets) {
+      const all: Mesh[] = [];
       gltf.scene.updateMatrixWorld(true);
-      gltf.scene.traverse((o) => { if ((o as Mesh).isMesh) meshes.push(o as Mesh); });
+      gltf.scene.traverse((o) => { if ((o as Mesh).isMesh) all.push(o as Mesh); });
+      const meshes = all.filter((m) => !/_l\d$/.test(m.name)).slice(0, 3);
       const src = meshes[0]!.material as MeshStandardMaterial;
       const material = lighting.setup(new MeshStandardMaterial({ map: src.map, alphaTest: 0.4, side: DoubleSide, roughness: 0.85 }), leafPatch(key, 0.7, 'vec3(1.2,1.1,0.6)', 0.02));
       unflip(material);
-      const lists: { m: Matrix4; c: Color }[][] = meshes.map(() => []);
+      const things: Thing[] = [];
       for (let i = 0; i < tries; i++) {
         const s = rnd() * track.length;
         const side = rnd() < 0.5 ? -1 : 1;
@@ -301,19 +310,22 @@ export class Plants {
         const k = lerp(s0, s1, rnd());
         const mesh = Math.floor(rnd() * meshes.length);
         const m = new Matrix4().compose(new Vector3(p.x, visualHeight(track, p.x, p.z, at) - 0.02, p.z), new Quaternion().setFromAxisAngle(UP, rnd() * 6.28), new Vector3(k, k * (0.8 + 0.4 * rnd()), k));
-        m.multiply(meshes[mesh]!.matrixWorld);
         const v = 0.8 + 0.35 * rnd();
-        lists[mesh]!.push({ m, c: new Color(v, v, v * 0.94) });
+        things.push({ m, shape: mesh, rank: -k, c: new Color(v, v, v * 0.94) });
       }
-      meshes.forEach((mesh, i) => {
-        const g = plain(mesh.geometry);
-        g.computeBoundingBox();
+      const level = (suffix: string): BufferGeometry[] => meshes.map((mesh) => {
+        const own = all.find((m) => m.name === mesh.name + suffix)!;
+        const g = plain(own.geometry).applyMatrix4(own.matrixWorld);
         const pos = g.getAttribute('position');
         const flex = new Float32Array(pos.count);
         for (let j = 0; j < pos.count; j++) flex[j] = Math.max(0, pos.getY(j)) * 0.4;
         g.setAttribute('aFlex', new BufferAttribute(flex, 1));
-        scatter(this.group, g, material, lists[i]!, 70, false);
+        return g;
       });
+      fields.add(things, {
+        name: key, size: 14, material, order: 5,
+        levels: [{ shapes: level(''), to: reach[0]! }, { shapes: level('_l1'), to: reach[1]! }, { shapes: level('_l2'), to: reach[2]!, share: (d) => 1.35 - d / reach[2]! }],
+      }, this.group);
     }
   }
 }
@@ -340,13 +352,14 @@ function unflip(m: Material): void {
   };
 }
 
-function tuftPatch(rnd: Rng, size: number, dry: boolean, count: number): BufferGeometry {
+function tuftPatch(rnd: Rng, size: number, dry: boolean, count: number, wide: number): BufferGeometry {
   const b = builder();
   for (let i = 0; i < count; i++) {
     const x = (rnd() - 0.5) * size;
     const z = (rnd() - 0.5) * size;
-    const w = 0.34 + rnd() * 0.26;
-    const h = w * (0.75 + rnd() * 0.5);
+    const narrow = 0.34 + rnd() * 0.26;
+    const h = narrow * (0.75 + rnd() * 0.5);
+    const w = narrow * wide;
     const sprite = Math.floor(rnd() * 5);
     const a0 = rnd() * Math.PI;
     // Atlas: five columns, green row on top, tufts fill the lower part of a cell.

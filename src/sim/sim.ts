@@ -26,6 +26,8 @@ export interface SimOptions {
   tuning?: Tuning;
   assists?: Assists;
   obstacles?: Obstacle[];
+  /** Cars on the track. The first one belongs to the player. */
+  cars?: number;
 }
 
 /** Size of the physics ground mesh cells in metres. */
@@ -41,8 +43,8 @@ export class Sim {
   readonly tuning: Tuning;
   readonly assists: Assists;
   readonly world: RAPIER.World;
-  readonly car: Car;
-  readonly driver: Driver;
+  readonly cars: Car[] = [];
+  readonly drivers: Driver[] = [];
   tick = 0;
   /** Run timing: from the start line to the finish line. */
   runTime = 0;
@@ -51,6 +53,7 @@ export class Sim {
   bestRun: number | null = null;
 
   private readonly events = new RAPIER.EventQueue(true);
+  private readonly byCollider = new Map<number, Car>();
   private previousS = 0;
 
   constructor(opts: SimOptions) {
@@ -61,9 +64,22 @@ export class Sim {
     this.world.timestep = DT;
     this.buildGround();
     for (const o of opts.obstacles ?? []) this.buildObstacle(o);
-    this.car = new Car(RAPIER, this.world, this.track, CARS.concept!, this.tuning, this.assists);
-    this.driver = new Driver(this.track, this.tuning);
+    const count = opts.cars ?? 1;
+    for (let i = 0; i < count; i++) {
+      this.cars.push(new Car(RAPIER, this.world, this.track, CARS.concept!, this.tuning, i === 0 ? this.assists : { steering: true, stability: true }));
+      // In a field everyone keeps a little to one side and does not brake at the same spot.
+      this.drivers.push(new Driver(this.track, this.tuning, count > 1 ? 0.92 - 0.01 * i : 0.92));
+      this.byCollider.set(this.cars[i]!.collider.handle, this.cars[i]!);
+    }
     this.reset();
+  }
+
+  get car(): Car {
+    return this.cars[0]!;
+  }
+
+  get driver(): Driver {
+    return this.drivers[0]!;
   }
 
   get time(): number {
@@ -72,7 +88,10 @@ export class Sim {
 
   /** Back to the start line. */
   reset(): void {
-    this.placeAt(this.track.def.startAt - 4, 0);
+    const front = this.track.def.startAt - 4;
+    // The first car starts last and has the whole field in view.
+    if (this.cars.length === 1) this.placeAt(front, 0);
+    else this.cars.forEach((_, i) => this.put(i, front + 7.5 * i, i % 2 === 0 ? 1.9 : -1.9));
     this.running = false;
     this.runTime = 0;
   }
@@ -85,25 +104,34 @@ export class Sim {
   }
 
   private placeAt(s: number, d: number): void {
-    const p = this.track.position(s, d);
-    this.car.place(v3(p.x, this.track.height(p.x, p.z) + 0.12, p.z), yawQuat(p.heading));
+    this.put(0, s, d);
     this.previousS = s;
   }
 
-  autoInput(): CarInput {
-    return this.driver.drive(this.car);
+  /** Stands a car on the track, pointing along the course, rolling at `speed` m/s. */
+  put(index: number, s: number, d: number, speed = 0): void {
+    const p = this.track.position(s, d);
+    this.cars[index]!.place(v3(p.x, this.track.height(p.x, p.z) + 0.12, p.z), yawQuat(p.heading), speed);
   }
 
-  step(input: CarInput = NEUTRAL): CarState {
+  autoInput(index = 0): CarInput {
+    return this.drivers[index]!.drive(this.cars[index]!, this.cars);
+  }
+
+  /** One input per car; cars without one roll out. */
+  step(input: CarInput | CarInput[] = NEUTRAL): CarState {
+    const inputs = Array.isArray(input) ? input : [input];
     this.world.gravity = v3(0, -this.tuning.gravity, 0);
-    this.car.update(input, DT);
+    this.cars.forEach((c, i) => c.update(inputs[i] ?? NEUTRAL, DT));
     this.world.step(this.events);
-    let hit = 0;
     this.events.drainContactForceEvents((e) => {
-      hit = Math.max(hit, (e.totalForceMagnitude() * DT) / this.tuning.mass);
+      const hit = (e.totalForceMagnitude() * DT) / this.tuning.mass;
+      for (const h of [e.collider1(), e.collider2()]) {
+        const c = this.byCollider.get(h);
+        if (c) c.state.impact = Math.max(c.state.impact, hit);
+      }
     });
-    this.car.finish();
-    this.car.state.impact = hit;
+    for (const c of this.cars) c.finish();
     this.tick++;
     this.time_run();
     return this.car.state;

@@ -116,12 +116,12 @@ export class Car {
     this.applySetup();
   }
 
-  place(position: V3, rotation: Q4): void {
+  place(position: V3, rotation: Q4, speed = 0): void {
     this.body.setTranslation(position, true);
     this.body.setRotation(rotation, true);
-    this.body.setLinvel(v3(), true);
+    this.body.setLinvel(scale(rotate(rotation, v3(0, 0, 1)), speed), true);
     this.body.setAngvel(v3(), true);
-    for (const w of this.state.wheels) { w.omega = 0; w.slipLong = 0; w.slipSide = 0; }
+    for (const w of this.state.wheels) { w.omega = speed / this.spec.wheelRadius; w.slipLong = 0; w.slipSide = 0; }
     this.shiftLeft = 0;
     this.steerInput = 0;
     this.reverse = false;

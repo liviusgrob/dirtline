@@ -52,14 +52,16 @@ export class Hud {
   }
 
   update(s: HudState): void {
-    this.time.textContent = clock(s.running ? s.time : (s.last ?? 0));
+    // Writing the same text again would still cost a new layout.
+    const set = (e: HTMLElement, text: string): void => { if (e.textContent !== text) e.textContent = text; };
+    set(this.time, clock(s.running ? s.time : (s.last ?? 0)));
     this.time.classList.toggle('live', s.running);
-    this.laps.textContent = s.best === null ? '' : `BEST ${clock(s.best)}`;
-    this.speed.textContent = String(Math.round(Math.abs(s.speed) * 3.6));
-    this.gear.textContent = s.gear < 0 ? 'R' : String(s.gear);
+    set(this.laps, s.best === null ? '' : `BEST ${clock(s.best)}`);
+    set(this.speed, String(Math.round(Math.abs(s.speed) * 3.6)));
+    set(this.gear, s.gear < 0 ? 'R' : String(s.gear));
     this.revs.style.transform = `scaleX(${Math.min(1, s.rpm / s.maxRpm).toFixed(3)})`;
     this.revs.classList.toggle('red', s.rpm > s.maxRpm * 0.93);
-    this.mode.textContent = s.auto ? 'AUTOPILOT · press P to drive' : '';
+    set(this.mode, s.auto ? 'AUTOPILOT · press P to drive' : '');
   }
 
   hideHint(): void {
@@ -78,7 +80,7 @@ export class Hud {
 export class Stats {
   private readonly box = el('pre', 'stats');
   private readonly frames: number[] = [];
-  private shown = false;
+  shown = false;
   private last = 0;
   private readonly info: () => string;
 

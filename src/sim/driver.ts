@@ -2,7 +2,7 @@
 // extra grip, power or knowledge about forces.
 
 import type { Car, CarInput } from './car.ts';
-import { clamp, dot, rotate, v3, wrapAngle } from './math.ts';
+import { clamp, dot, rotate, v3, wrapAngle, type V3 } from './math.ts';
 import type { Track } from './track.ts';
 import type { Tuning } from './tuning.ts';
 
@@ -21,7 +21,7 @@ export class Driver {
     this.speed = targetSpeeds(track, tuning, commitment);
   }
 
-  drive(car: Car): CarInput {
+  drive(car: Car, field: readonly Car[] = []): CarInput {
     const { track } = this;
     const st = car.state;
     const at = track.locate(st.position.x, st.position.z);
@@ -50,8 +50,8 @@ export class Driver {
     // Pushed wide of the line there is less grip and less room: slow down for it.
     const wide = Math.max(0, Math.abs(at.d - track.sample(track.line, at.s)) - 0.9);
     const target = at.s > track.def.finishAt + 2 ? 0 : track.sample(this.speed, at.s + v * 0.1) * clamp(1 - wide * 0.09, 0.6, 1);
-    const error = target - v;
     const stopping = target === 0;
+    const error = Math.min(target, stopping ? 0 : this.gap(car, field, fwd, v)) - v;
     let throttle = clamp(error * 0.55 + 0.25, 0, 1);
     let brake = error < -0.8 ? clamp(-error * 0.22, 0, 1) : 0;
     if (stopping) { throttle = 0; brake = v > 0.6 ? 0.8 : 0; }
@@ -64,6 +64,21 @@ export class Driver {
     throttle *= clamp(1 - (spin - 1.6) / 3.2, 0.12, 1) * clamp(1 - (Math.abs(slide) - 0.16) / 0.4, 0.1, 1);
     brake *= clamp(1 - (lock - 1.8) / 4, 0.45, 1) * clamp(1.15 - Math.abs(slide) / 0.6, 0.55, 1);
     return { steer, throttle, brake, handbrake: stopping && v < 0.8 };
+  }
+
+  /** Speed that keeps the distance to a car straight ahead. */
+  private gap(car: Car, field: readonly Car[], fwd: V3, v: number): number {
+    let limit = Infinity;
+    const p = car.state.position;
+    for (const other of field) {
+      if (other === car) continue;
+      const q = other.state.position;
+      const ahead = (q.x - p.x) * fwd.x + (q.z - p.z) * fwd.z;
+      if (ahead < 0 || ahead > 8 + v * 0.8) continue;
+      if (Math.abs((q.x - p.x) * fwd.z - (q.z - p.z) * fwd.x) > 2.2) continue;
+      limit = Math.min(limit, Math.max(0, other.state.speed) + (ahead - 6.5 - v * 0.12) * 0.9);
+    }
+    return limit;
   }
 }
 

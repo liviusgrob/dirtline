@@ -1,7 +1,7 @@
 // Track and terrain meshes and their shared material.
 
 import {
-  BufferAttribute, BufferGeometry, DataTexture, Group, LinearFilter, LinearMipmapLinearFilter, Mesh, MeshStandardMaterial, RepeatWrapping, RGBAFormat, type Texture,
+  BufferAttribute, BufferGeometry, DataTexture, Group, LinearFilter, LinearMipmapLinearFilter, Mesh, MeshStandardMaterial, RepeatWrapping, RGBAFormat, type PerspectiveCamera, type Texture,
 } from 'three';
 import { clamp, smoothstep } from '../sim/math.ts';
 import { fbm2, makeRng } from '../sim/rng.ts';
@@ -34,8 +34,12 @@ export function noiseTexture(): DataTexture {
   return t;
 }
 
+/** Start and length of the index list for each stride: every, every second, every fourth line. */
+type Lods = [number, number][];
+
 export class Ground {
   readonly group = new Group();
+  private readonly tiles: { mesh: Mesh; lods: Lods; near: number; far: number }[] = [];
   readonly material: MeshStandardMaterial;
 
   constructor(track: Track, lighting: Lighting, layersA: Texture, layersB: Texture, noise: Texture) {
@@ -44,8 +48,21 @@ export class Ground {
     this.terrain(track);
   }
 
-  private add(geometry: BufferGeometry): Mesh {
+  /** Coarser triangles for the tiles further away. */
+  update(camera: PerspectiveCamera, detail: number): void {
+    const zoom = Math.tan((camera.fov * Math.PI) / 360) / 0.577 / detail;
+    for (const { mesh, lods, near, far } of this.tiles) {
+      const b = mesh.geometry.boundingSphere!;
+      const d = Math.max(0, b.center.distanceTo(camera.position) - b.radius) * zoom;
+      const [start, count] = lods[d < near ? 0 : d < far ? 1 : 2]!;
+      mesh.geometry.setDrawRange(start, count);
+    }
+  }
+
+  private add({ geometry, lods }: { geometry: BufferGeometry; lods: Lods }, near: number, far: number): Mesh {
     const mesh = new Mesh(geometry, this.material);
+    mesh.renderOrder = 10; // after everything that hides it, its shader is the most expensive one
+    this.tiles.push({ mesh, lods, near, far });
     mesh.receiveShadow = true;
     mesh.castShadow = false;
     mesh.matrixAutoUpdate = false;
@@ -72,7 +89,7 @@ export class Ground {
       const to = Math.min(rows, from + rowsPerMesh);
       const points: [number, number][][] = [];
       for (let r = from; r <= to; r++) points.push(row((r / rows) * track.length));
-      out.add(this.add(this.grid(track, points, overlap)));
+      out.add(this.add(this.grid(track, points, overlap), 12, 45));
     }
     for (const end of [0, 1]) {
       const s = end * track.length;
@@ -83,7 +100,7 @@ export class Ground {
         const angle = c.heading + (end ? Math.PI / 2 - (a / 72) * Math.PI : -Math.PI / 2 - (a / 72) * Math.PI);
         points.push(Array.from({ length: 53 }, (_, i) => [c.x + Math.sin(angle) * ((w * i) / 52), c.z + Math.cos(angle) * ((w * i) / 52)]));
       }
-      out.add(this.add(this.grid(track, points, overlap)));
+      out.add(this.add(this.grid(track, points, overlap), 12, 45));
     }
     return out;
   }
@@ -91,14 +108,14 @@ export class Ground {
   /** The country around, coarser with distance. */
   private terrain(track: Track): void {
     const { minX, maxX, minZ, maxZ } = track.bounds;
-    const size = 24;
+    const size = 48;
     for (let x = minX; x < maxX; x += size) {
       for (let z = minZ; z < maxZ; z += size) {
         const near = track.locate(x + size / 2, z + size / 2).edge - size * 0.71;
-        const cells = near < 4 ? 40 : near < 22 ? 20 : 8;
+        const cells = near < 4 ? 80 : near < 22 ? 40 : 16;
         const points: [number, number][][] = [];
         for (let i = 0; i <= cells; i++) points.push(Array.from({ length: cells + 1 }, (_, j) => [x + (size * i) / cells, z + (size * j) / cells]));
-        this.add(this.grid(track, points, 0, cells < 40 ? 0.5 : 0));
+        this.add(this.grid(track, points, 0, 0.5), cells === 80 ? 8 : 0, 60);
       }
     }
   }
@@ -107,7 +124,7 @@ export class Ground {
    * Grid of world points. The ribbon dips below the terrain at its rim and the
    * terrain stays below the ribbon on the track, so no seam can open.
    */
-  private grid(track: Track, points: [number, number][][], overlap: number, skirt = 0): BufferGeometry {
+  private grid(track: Track, points: [number, number][][], overlap: number, skirt = 0): { geometry: BufferGeometry; lods: Lods } {
     const nu = points.length;
     const nv = points[0]!.length;
     const pad = skirt > 0 ? 1 : 0;
@@ -138,30 +155,44 @@ export class Ground {
       }
     }
     const w = nv + 2 * pad;
-    const h = nu + 2 * pad;
     // Faces must look up, whichever way the rows run.
     const [ax, az] = points[0]![nv - 2]!;
     const [bx, bz] = points[0]![nv - 1]!;
     const [cx, cz] = points[1]![nv - 2]!;
     const flip = (bz - az) * (cx - ax) - (bx - ax) * (cz - az) < 0;
-    const index = new Uint32Array((w - 1) * (h - 1) * 6);
-    let k = 0;
-    for (let u = 0; u < h - 1; u++) for (let v = 0; v < w - 1; v++) {
-      const a = u * w + v;
-      const b = a + 1;
-      const c = a + w;
-      const d = c + 1;
-      index.set(flip ? [a, c, b, b, c, d] : [a, b, c, b, d, c], k);
-      k += 6;
+    const index: number[] = [];
+    const lods: Lods = [];
+    for (const stride of [1, 2, 4]) {
+      const start = index.length;
+      const rows = lines(nu, pad, stride);
+      const cols = lines(nv, pad, stride);
+      for (let u = 0; u + 1 < rows.length; u++) for (let v = 0; v + 1 < cols.length; v++) {
+        const a = rows[u]! * w + cols[v]!;
+        const b = rows[u]! * w + cols[v + 1]!;
+        const c = rows[u + 1]! * w + cols[v]!;
+        const d = rows[u + 1]! * w + cols[v + 1]!;
+        if (flip) index.push(a, c, b, b, c, d);
+        else index.push(a, b, c, b, d, c);
+      }
+      lods.push([start, index.length - start]);
     }
     const g = new BufferGeometry();
     g.setAttribute('position', new BufferAttribute(pos, 3));
     g.setAttribute('normal', new BufferAttribute(nor, 3));
     g.setAttribute('aInfo', new BufferAttribute(info, 4));
-    g.setIndex(new BufferAttribute(index, 1));
+    g.setIndex(new BufferAttribute(new Uint32Array(index), 1));
     g.computeBoundingSphere();
-    return g;
+    return { geometry: g, lods };
   }
+}
+
+/** Every `stride`-th grid line, always with the first, the last and the skirt. */
+function lines(n: number, pad: number, stride: number): number[] {
+  const out: number[] = pad ? [0] : [];
+  for (let i = 0; i < n - 1; i += stride) out.push(i + pad);
+  out.push(n - 1 + pad);
+  if (pad) out.push(n + pad);
+  return out;
 }
 
 function groundMaterial(lighting: Lighting, a: Texture, b: Texture, noise: Texture): MeshStandardMaterial {

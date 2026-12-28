@@ -3,13 +3,15 @@
 
 import {
   BufferAttribute, BufferGeometry, Color, DynamicDrawUsage, Group, InstancedBufferAttribute, InstancedBufferGeometry, InstancedMesh, Matrix4, Mesh, MeshStandardMaterial,
-  NormalBlending, PlaneGeometry, Quaternion, ShaderMaterial, Vector3, type PerspectiveCamera, type Texture,
+  PlaneGeometry, Quaternion, ShaderMaterial, Vector3, type PerspectiveCamera, type Texture,
 } from 'three';
 import type { GLTF } from 'three/examples/jsm/loaders/GLTFLoader.js';
 import type { CarState } from '../sim/car.ts';
 import { clamp, lerp, rotate, smoothstep, v3 } from '../sim/math.ts';
 import { makeRng, type Rng } from '../sim/rng.ts';
 import type { Track } from '../sim/track.ts';
+import { castIn } from './field.ts';
+import { keepId } from './fleet.ts';
 import { hazeGlsl, type Lighting } from './lighting.ts';
 import { LOOK } from './look.ts';
 import { plain } from './plants.ts';
@@ -18,7 +20,10 @@ interface Puff { x: number; y: number; z: number; vx: number; vy: number; vz: nu
 interface Stone { x: number; y: number; z: number; vx: number; vy: number; vz: number; size: number; spin: number; axis: Vector3; life: number; rest: boolean }
 
 const WIND = { x: 1.1, z: 0.45 };
-const MARKS = 900;
+/** Tyre marks per wheel and per car. */
+const MARKS = [900, 620, 420] as const;
+/** What each car carries from step to step. */
+interface Trail { carry: number[]; stones: number[]; head: number[]; last: ({ x: number; z: number } | null)[] }
 
 export class Effects {
   readonly group = new Group();
@@ -32,19 +37,25 @@ export class Effects {
   private readonly place: InstancedBufferAttribute;
   private readonly look: InstancedBufferAttribute;
   private readonly stoneMesh: InstancedMesh;
-  private readonly carry = [0, 0, 0, 0];
-  private readonly stoneCarry = [0, 0, 0, 0];
+  private readonly trails: Trail[];
+  /** Quads of marks per wheel. */
+  private readonly marks: number;
+  /** Share of dust per car: a full field raises one cloud, not eight. */
+  private readonly share: number;
+  private readonly order: { p: Puff; d: number }[] = [];
   private readonly markPos: Float32Array;
   private readonly markInfo: Float32Array;
   private readonly markGeometry = new BufferGeometry();
-  private readonly markHead = [0, 0, 0, 0];
-  private readonly markLast: ({ x: number; z: number } | null)[] = [null, null, null, null];
-  private markDirty = false;
+  private readonly fresh: number[] = [];
+  private nextStone = 0;
 
-  constructor(track: Track, lighting: Lighting, noise: Texture, stones: GLTF, seed: number, maxPuffs: number) {
+  constructor(track: Track, lighting: Lighting, noise: Texture, stones: GLTF, seed: number, maxPuffs: number, cars: number) {
     this.track = track;
     this.rnd = makeRng(seed * 77 + 3);
     this.maxPuffs = maxPuffs;
+    this.trails = Array.from({ length: cars }, () => ({ carry: [0, 0, 0, 0], stones: [0, 0, 0, 0], head: [0, 0, 0, 0], last: [null, null, null, null] }));
+    this.marks = cars > 4 ? MARKS[2] : cars > 1 ? MARKS[1] : MARKS[0];
+    this.share = Math.min(1, 2.4 / cars);
 
     // ---- Dust.
     const g = new InstancedBufferGeometry();
@@ -59,7 +70,7 @@ export class Effects {
     const sun = lighting.sun;
     const sc = lighting.sunColor;
     this.dust = new Mesh(g, new ShaderMaterial({
-      transparent: true, depthWrite: false, blending: NormalBlending,
+      transparent: true, depthWrite: false,
       uniforms: { tN: { value: noise }, uSun: { value: sun }, uSunColor: { value: new Color(sc.r, sc.g, sc.b) }, uDust: { value: LOOK.dustColor }, uAmbient: { value: new Color(0.40, 0.42, 0.46) } },
       vertexShader: /* glsl */`
         attribute vec4 aPlace; attribute vec4 aLook;
@@ -105,6 +116,7 @@ export class Effects {
           gl_FragColor = vec4(col, a);
         }`,
     }));
+    keepId(this.dust.material);
     this.dust.frustumCulled = false;
     this.dust.renderOrder = 8;
     this.group.add(this.dust);
@@ -119,22 +131,24 @@ export class Effects {
     stone.scale(0.5 / stone.boundingSphere!.radius, 0.5 / stone.boundingSphere!.radius, 0.5 / stone.boundingSphere!.radius);
     this.stoneMesh = new InstancedMesh(stone, lighting.setup(new MeshStandardMaterial({ map: (src[0]!.material as MeshStandardMaterial).map, color: 0xd8c4a6, roughness: 0.95 })), this.maxStones);
     this.stoneMesh.count = 0;
-    this.stoneMesh.castShadow = true;
+    castIn(this.stoneMesh, [0]);
+    for (let i = 0; i < this.maxStones; i++) this.stones.push({ x: 0, y: 0, z: 0, vx: 0, vy: 0, vz: 0, size: 0, spin: 0, axis: new Vector3(), life: 0, rest: false });
     this.stoneMesh.frustumCulled = false;
     this.group.add(this.stoneMesh);
 
     // ---- Tyre marks: one ring of quads per wheel.
-    this.markPos = new Float32Array(4 * MARKS * 4 * 3);
-    this.markInfo = new Float32Array(4 * MARKS * 4 * 2);
-    const nor = new Float32Array(4 * MARKS * 4 * 3);
+    const quads = cars * 4 * this.marks;
+    this.markPos = new Float32Array(quads * 4 * 3);
+    this.markInfo = new Float32Array(quads * 4 * 2);
+    const nor = new Float32Array(quads * 4 * 3);
     for (let i = 1; i < nor.length; i += 3) nor[i] = 1;
-    const idx = new Uint32Array(4 * MARKS * 6);
-    for (let i = 0; i < 4 * MARKS; i++) idx.set([i * 4, i * 4 + 1, i * 4 + 2, i * 4 + 1, i * 4 + 3, i * 4 + 2], i * 6);
+    const idx = new Uint32Array(quads * 6);
+    for (let i = 0; i < quads; i++) idx.set([i * 4, i * 4 + 1, i * 4 + 2, i * 4 + 1, i * 4 + 3, i * 4 + 2], i * 6);
     this.markGeometry.setAttribute('position', new BufferAttribute(this.markPos, 3).setUsage(DynamicDrawUsage));
     this.markGeometry.setAttribute('normal', new BufferAttribute(nor, 3));
     this.markGeometry.setAttribute('aMark', new BufferAttribute(this.markInfo, 2).setUsage(DynamicDrawUsage));
     this.markGeometry.setIndex(new BufferAttribute(idx, 1));
-    const markMaterial = lighting.setup(new MeshStandardMaterial({ color: 0x5b452f, roughness: 1, transparent: true, depthWrite: false, polygonOffset: true, polygonOffsetFactor: -3, polygonOffsetUnits: -3, side: 2 }), {
+    const markMaterial = lighting.setup(new MeshStandardMaterial({ color: 0x5b452f, roughness: 1, transparent: true, depthWrite: false, polygonOffset: true, polygonOffsetFactor: -3, polygonOffsetUnits: -3, side: 2, forceSinglePass: true }), {
       key: 'marks',
       apply(shader) {
         shader.uniforms.tN = { value: noise };
@@ -149,6 +163,7 @@ export class Effects {
           .replace('#include <normal_fragment_begin>', 'vec3 normal = normalize(vNormal); vec3 nonPerturbedNormal = normal;');
       },
     });
+    keepId(markMaterial);
     const marks = new Mesh(this.markGeometry, markMaterial);
     marks.frustumCulled = false;
     marks.receiveShadow = true;
@@ -158,18 +173,28 @@ export class Effects {
 
   clear(): void {
     this.puffs.length = 0;
-    this.stones.length = 0;
-    this.markLast.fill(null);
+    for (const s of this.stones) s.life = 0;
+    for (const t of this.trails) t.last.fill(null);
   }
 
-  /** One fixed step, after the car has moved. */
-  step(car: CarState, tyreWidth: number, dt: number): void {
+  /** A car was moved by hand: its marks must not follow. */
+  jumped(index: number): void {
+    this.trails[index]!.last.fill(null);
+  }
+
+  /** One fixed step, after the cars have moved. */
+  step(cars: CarState[], tyreWidth: number, dt: number): void {
+    cars.forEach((c, i) => this.raise(c, this.trails[i]!, i, tyreWidth, dt));
+    this.move(dt);
+  }
+
+  private raise(car: CarState, trail: Trail, index: number, tyreWidth: number, dt: number): void {
     const rnd = this.rnd;
     const fwd = rotate(car.rotation, v3(0, 0, 1));
     const left = rotate(car.rotation, v3(1, 0, 0));
     const speed = Math.hypot(car.velocity.x, car.velocity.z);
     car.wheels.forEach((w, i) => {
-      if (!w.contact) { this.markLast[i] = null; return; }
+      if (!w.contact) { trail.last[i] = null; return; }
       const slip = Math.hypot(w.slipLong, w.slipSide);
       const soil = w.surface === 'gravel' ? 1 : w.surface === 'loose' ? 1.45 : w.surface === 'grass' ? 0.3 : 0.05;
       const load = clamp(w.load / 3200, 0.2, 2.2);
@@ -177,9 +202,9 @@ export class Effects {
 
       // Dust grows with sliding, and a little with plain rolling speed.
       const rate = soil * Math.min(load, 1.6) * (front ? 0.55 : 1) * (1.05 * speed * smoothstep(3, 22, speed) + 7.0 * Math.min(slip, 11));
-      this.carry[i]! += rate * dt * (this.maxPuffs / 1100);
-      while (this.carry[i]! >= 1) {
-        this.carry[i]! -= 1;
+      trail.carry[i]! += rate * dt * (this.maxPuffs / 1100) * this.share;
+      while (trail.carry[i]! >= 1) {
+        trail.carry[i]! -= 1;
         if (this.puffs.length >= this.maxPuffs) this.puffs.shift();
         // Wheelspin throws backwards, sliding throws outwards.
         const throwBack = clamp(w.slipLong, -6, 10) * 0.32;
@@ -189,26 +214,34 @@ export class Effects {
           vx: car.velocity.x * 0.26 - fwd.x * throwBack + left.x * w.slipSide * 0.22 + (rnd() - 0.5) * 1.9,
           vy: 0.5 + rnd() * 1.25 + 0.9 * strong,
           vz: car.velocity.z * 0.26 - fwd.z * throwBack + left.z * w.slipSide * 0.22 + (rnd() - 0.5) * 1.9,
-          age: 0, life: lerp(1.7, 4.6, rnd()) * lerp(0.75, 1.25, strong), size: 0.42 + rnd() * 0.4, grow: lerp(1.3, 2.7, rnd()) * (0.7 + 0.6 * strong),
-          alpha: clamp(0.09 + 0.24 * strong + 0.05 * smoothstep(8, 28, speed), 0, 0.4) * (0.65 + 0.5 * rnd()) * Math.min(1, soil + 0.25), turn: rnd() * 6.28, spin: (rnd() - 0.5) * 0.7, seed: rnd(), ground: w.contactPoint.y,
+          age: 0, life: lerp(1.7, 4.6, rnd()) * lerp(0.75, 1.25, strong), size: (0.42 + rnd() * 0.4) * lerp(1.25, 1, this.share), grow: lerp(1.3, 2.7, rnd()) * (0.7 + 0.6 * strong),
+          alpha: clamp(0.09 + 0.24 * strong + 0.05 * smoothstep(8, 28, speed), 0, 0.4) * lerp(1.3, 1, this.share) * (0.65 + 0.5 * rnd()) * Math.min(1, soil + 0.25), turn: rnd() * 6.28, spin: (rnd() - 0.5) * 0.7, seed: rnd(), ground: w.contactPoint.y,
         });
       }
 
       const stoneRate = soil * (9 * smoothstep(1.5, 9, slip) + 2.2 * smoothstep(10, 30, speed)) * (front ? 0.5 : 1);
-      this.stoneCarry[i]! += stoneRate * dt * 2.4;
-      while (this.stoneCarry[i]! >= 1) {
-        this.stoneCarry[i]! -= 1;
-        if (this.stones.length >= this.maxStones) this.stones.shift();
+      trail.stones[i]! += stoneRate * dt * 2.4 * this.share;
+      while (trail.stones[i]! >= 1) {
+        trail.stones[i]! -= 1;
+        const s = this.stones[this.nextStone++ % this.maxStones]!;
         const kick = 1.5 + rnd() * 3.4 + clamp(w.slipLong, 0, 10) * 0.42;
-        this.stones.push({
-          x: w.contactPoint.x - fwd.x * 0.3 + left.x * (rnd() - 0.5) * tyreWidth, y: w.contactPoint.y + 0.06, z: w.contactPoint.z - fwd.z * 0.3 + left.z * (rnd() - 0.5) * tyreWidth,
-          vx: car.velocity.x * 0.45 - fwd.x * kick + left.x * (w.slipSide * 0.35 + (rnd() - 0.5) * 2.6), vy: 1 + rnd() * 3.6, vz: car.velocity.z * 0.45 - fwd.z * kick + left.z * (w.slipSide * 0.35 + (rnd() - 0.5) * 2.6),
-          size: 0.012 + 0.036 * rnd() ** 2.2, spin: 8 + rnd() * 20, axis: new Vector3(rnd() - 0.5, rnd() - 0.5, rnd() - 0.5).normalize(), life: 2.6, rest: false,
-        });
+        s.x = w.contactPoint.x - fwd.x * 0.3 + left.x * (rnd() - 0.5) * tyreWidth;
+        s.y = w.contactPoint.y + 0.06;
+        s.z = w.contactPoint.z - fwd.z * 0.3 + left.z * (rnd() - 0.5) * tyreWidth;
+        s.vx = car.velocity.x * 0.45 - fwd.x * kick + left.x * (w.slipSide * 0.35 + (rnd() - 0.5) * 2.6);
+        s.vy = 1 + rnd() * 3.6;
+        s.vz = car.velocity.z * 0.45 - fwd.z * kick + left.z * (w.slipSide * 0.35 + (rnd() - 0.5) * 2.6);
+        s.size = 0.012 + 0.036 * rnd() ** 2.2;
+        s.spin = 8 + rnd() * 20;
+        s.axis.set(rnd() - 0.5, rnd() - 0.5, rnd() - 0.5).normalize();
+        s.life = 2.6;
+        s.rest = false;
       }
-      this.mark(i, w.contactPoint, clamp((slip - 0.7) / 6, 0, 1) * 0.72 + (w.surface === 'grass' ? 0.25 : 0.1), tyreWidth);
+      this.mark(trail, index, i, w.contactPoint, clamp((slip - 0.7) / 6, 0, 1) * 0.72 + (w.surface === 'grass' ? 0.25 : 0.1), tyreWidth);
     });
+  }
 
+  private move(dt: number): void {
     for (let i = this.puffs.length - 1; i >= 0; i--) {
       const p = this.puffs[i]!;
       p.age += dt;
@@ -223,11 +256,9 @@ export class Effects {
       p.size += p.grow * dt * Math.exp(-p.age * 0.42);
       p.turn += p.spin * dt;
     }
-    for (let i = this.stones.length - 1; i >= 0; i--) {
-      const s = this.stones[i]!;
+    for (const s of this.stones) {
       s.life -= dt;
-      if (s.life <= 0) { this.stones.splice(i, 1); continue; }
-      if (s.rest) continue;
+      if (s.life <= 0 || s.rest) continue;
       s.vy -= 9.81 * dt;
       s.x += s.vx * dt;
       s.y += s.vy * dt;
@@ -246,16 +277,16 @@ export class Effects {
     }
   }
 
-  private mark(i: number, p: { x: number; y: number; z: number }, strength: number, width: number): void {
-    const last = this.markLast[i];
-    if (!last) { this.markLast[i] = { x: p.x, z: p.z }; return; }
+  private mark(trail: Trail, index: number, i: number, p: { x: number; y: number; z: number }, strength: number, width: number): void {
+    const last = trail.last[i];
+    if (!last) { trail.last[i] = { x: p.x, z: p.z }; return; }
     const dx = p.x - last.x;
     const dz = p.z - last.z;
     const l = Math.hypot(dx, dz);
     if (l < 0.28) return;
-    if (l > 4) { this.markLast[i] = { x: p.x, z: p.z }; return; }
-    const n = i * MARKS + this.markHead[i]!;
-    const prev = i * MARKS + ((this.markHead[i]! + MARKS - 1) % MARKS);
+    if (l > 4) { trail.last[i] = { x: p.x, z: p.z }; return; }
+    const n = (index * 4 + i) * this.marks + trail.head[i]!;
+    const prev = (index * 4 + i) * this.marks + ((trail.head[i]! + this.marks - 1) % this.marks);
     const rx = ((dz / l) * width) / 2;
     const rz = ((-dx / l) * width) / 2;
     const corner = (k: number, x: number, z: number, a: number, side: number): void => {
@@ -272,37 +303,70 @@ export class Effects {
     }
     corner(2, p.x - rx, p.z - rz, strength, -1);
     corner(3, p.x + rx, p.z + rz, strength, 1);
-    this.markHead[i] = (this.markHead[i]! + 1) % MARKS;
-    this.markLast[i] = { x: p.x, z: p.z };
-    this.markDirty = true;
+    trail.head[i] = (trail.head[i]! + 1) % this.marks;
+    trail.last[i] = { x: p.x, z: p.z };
+    this.fresh.push(n);
   }
 
   /** Uploads the current state. Dust is sorted from far to near. */
   render(camera: PerspectiveCamera): void {
     const c = camera.position;
-    const order = this.puffs.map((p) => ({ p, d: (p.x - c.x) ** 2 + (p.y - c.y) ** 2 + (p.z - c.z) ** 2 })).sort((a, b) => b.d - a.d);
-    order.forEach(({ p }, i) => {
+    const { order, puffs } = this;
+    while (order.length < puffs.length) order.push({ p: puffs[0]!, d: 0 });
+    order.length = puffs.length;
+    for (let i = 0; i < puffs.length; i++) {
+      const p = puffs[i]!;
+      order[i]!.p = p;
+      order[i]!.d = (p.x - c.x) ** 2 + (p.y - c.y) ** 2 + (p.z - c.z) ** 2;
+    }
+    order.sort((a, b) => b.d - a.d);
+    for (let i = 0; i < order.length; i++) {
+      const p = order[i]!.p;
       const t = p.age / p.life;
       const fade = smoothstep(0, 0.05, t) * (1 - t) ** 1.45;
       this.place.setXYZW(i, p.x, p.y + p.size * 0.22, p.z, p.size * 2);
       this.look.setXYZW(i, p.alpha * fade, p.turn, p.seed, p.ground);
-    });
+    }
     this.dust.geometry.instanceCount = order.length;
-    this.place.needsUpdate = true;
-    this.look.needsUpdate = true;
+    this.dust.visible = order.length > 0;
+    upload(this.place, 0, order.length * 4);
+    upload(this.look, 0, order.length * 4);
 
-    const m = new Matrix4();
-    const q = new Quaternion();
-    this.stones.forEach((s, i) => {
-      q.setFromAxisAngle(s.axis, s.rest ? s.spin : s.life * s.spin);
-      this.stoneMesh.setMatrixAt(i, m.compose(new Vector3(s.x, s.y, s.z), q, new Vector3(s.size, s.size, s.size).multiplyScalar(2)));
-    });
-    this.stoneMesh.count = this.stones.length;
-    this.stoneMesh.instanceMatrix.needsUpdate = true;
-    if (this.markDirty) {
-      this.markGeometry.getAttribute('position').needsUpdate = true;
-      this.markGeometry.getAttribute('aMark').needsUpdate = true;
-      this.markDirty = false;
+    let count = 0;
+    for (const s of this.stones) {
+      if (s.life <= 0) continue;
+      turn.setFromAxisAngle(s.axis, s.rest ? s.spin : s.life * s.spin);
+      this.stoneMesh.setMatrixAt(count++, matrix.compose(where.set(s.x, s.y, s.z), turn, big.setScalar(s.size * 2)));
+    }
+    this.stoneMesh.count = count;
+    this.stoneMesh.visible = count > 0;
+    upload(this.stoneMesh.instanceMatrix, 0, count * 16);
+
+    // Only the new quads go to the graphics card, not the whole ring.
+    if (this.fresh.length) {
+      const position = this.markGeometry.getAttribute('position') as BufferAttribute;
+      const info = this.markGeometry.getAttribute('aMark') as BufferAttribute;
+      position.clearUpdateRanges();
+      info.clearUpdateRanges();
+      for (const n of this.fresh) { position.addUpdateRange(n * 12, 12); info.addUpdateRange(n * 8, 8); }
+      position.needsUpdate = info.needsUpdate = true;
+      this.fresh.length = 0;
     }
   }
+
+  /** One puff and one stone, so that shaders and buffers exist before the start. */
+  warm(): void {
+    this.dust.geometry.instanceCount = 1;
+    this.stoneMesh.count = 1;
+    this.dust.visible = this.stoneMesh.visible = true;
+  }
+}
+
+const matrix = new Matrix4(), turn = new Quaternion(), where = new Vector3(), big = new Vector3();
+
+function upload(a: BufferAttribute, from: number, count: number): void {
+  if (count === 0) return;
+  a.clearUpdateRanges();
+  a.addUpdateRange(from, count);
+  a.needsUpdate = true;
 }

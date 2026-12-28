@@ -5,7 +5,7 @@ import type { CarState } from '../sim/car.ts';
 import { smoothstep } from '../sim/math.ts';
 import { noise2 } from '../sim/rng.ts';
 import type { Track } from '../sim/track.ts';
-import type { CarView } from './carView.ts';
+import type { CarView } from './fleet.ts';
 
 export const CAMERAS = ['chase', 'hood', 'cockpit', 'track'] as const;
 export type CameraName = (typeof CAMERAS)[number];
