@@ -1,0 +1,99 @@
+// Keyboard and gamepad. There is no mouse control in this game.
+
+import { NEUTRAL, type CarInput } from '../sim/car.ts';
+import { clamp } from '../sim/math.ts';
+
+export type Action = 'camera' | 'reset' | 'pause' | 'stats' | 'tuning' | 'auto' | 'steerHelp' | 'stability' | 'confirm';
+
+const KEYS: Record<string, Action> = {
+  KeyC: 'camera', KeyR: 'reset', Escape: 'pause', KeyF: 'stats', KeyT: 'tuning', KeyP: 'auto', Digit1: 'steerHelp', Digit2: 'stability', Enter: 'confirm',
+};
+const DRIVE = new Set(['KeyW', 'KeyA', 'KeyS', 'KeyD', 'ArrowUp', 'ArrowDown', 'ArrowLeft', 'ArrowRight', 'Space']);
+/** Standard gamepad mapping: buttons that trigger actions. */
+const PAD: [number, Action][] = [[3, 'camera'], [1, 'reset'], [9, 'pause'], [8, 'auto']];
+
+export class Input {
+  /** What the player last used, for the right key hints. */
+  device: 'keyboard' | 'gamepad' = 'keyboard';
+  private readonly down = new Set<string>();
+  private readonly padDown = new Set<number>();
+  private readonly act: (a: Action) => void;
+  private rumbleUntil = 0;
+
+  constructor(act: (a: Action) => void) {
+    this.act = act;
+    window.addEventListener('keydown', (e) => {
+      if (e.ctrlKey || e.metaKey || e.altKey) return;
+      const typing = e.target instanceof HTMLInputElement && e.target.type !== 'range';
+      if (typing) return;
+      if (DRIVE.has(e.code)) {
+        // Arrow keys belong to a focused slider of the tuning menu.
+        if (e.target instanceof HTMLInputElement && e.code.startsWith('Arrow')) return;
+        this.down.add(e.code);
+        this.device = 'keyboard';
+        e.preventDefault();
+        return;
+      }
+      const a = KEYS[e.code];
+      if (!a || e.repeat) return;
+      if (a === 'confirm' && e.target instanceof HTMLButtonElement) return;
+      e.preventDefault();
+      act(a);
+    });
+    window.addEventListener('keyup', (e) => this.down.delete(e.code));
+    window.addEventListener('blur', () => this.down.clear());
+  }
+
+  /** Call once per frame: gamepad buttons have no events. */
+  poll(): void {
+    const pad = this.pad();
+    if (!pad) { this.padDown.clear(); return; }
+    for (const [button, action] of PAD) {
+      const on = pad.buttons[button]?.pressed ?? false;
+      if (on && !this.padDown.has(button)) { this.padDown.add(button); this.device = 'gamepad'; this.act(action); }
+      if (!on) this.padDown.delete(button);
+    }
+  }
+
+  read(): CarInput {
+    const has = (...c: string[]): number => (c.some((k) => this.down.has(k)) ? 1 : 0);
+    const input: CarInput = {
+      ...NEUTRAL,
+      steer: has('KeyA', 'ArrowLeft') - has('KeyD', 'ArrowRight'),
+      throttle: has('KeyW', 'ArrowUp'),
+      brake: has('KeyS', 'ArrowDown'),
+      handbrake: has('Space') === 1,
+    };
+    const pad = this.pad();
+    if (pad) {
+      const axis = pad.axes[0] ?? 0;
+      const dead = 0.08;
+      // Fine near the centre, full lock at the stop.
+      const x = Math.abs(axis) < dead ? 0 : ((Math.abs(axis) - dead) / (1 - dead)) ** 1.35 * Math.sign(axis);
+      const gas = pad.buttons[7]?.value ?? 0;
+      const brake = pad.buttons[6]?.value ?? 0;
+      const hand = pad.buttons[0]?.pressed ?? false;
+      if (x !== 0 || gas > 0.03 || brake > 0.03 || hand) this.device = 'gamepad';
+      if (x !== 0) input.steer = clamp(-x, -1, 1);
+      input.throttle = Math.max(input.throttle, gas);
+      input.brake = Math.max(input.brake, brake);
+      input.handbrake ||= hand;
+    }
+    return input;
+  }
+
+  /** Strength 0..1. */
+  rumble(strength: number, ms: number): void {
+    const pad = this.pad();
+    if (this.device !== 'gamepad' || !pad?.vibrationActuator) return;
+    const now = performance.now();
+    if (now < this.rumbleUntil && strength < 0.5) return;
+    this.rumbleUntil = now + ms * 0.7;
+    void pad.vibrationActuator.playEffect('dual-rumble', { duration: ms, strongMagnitude: clamp(strength, 0, 1), weakMagnitude: clamp(strength * 0.7, 0, 1) }).catch(() => undefined);
+  }
+
+  private pad(): Gamepad | null {
+    for (const p of navigator.getGamepads?.() ?? []) if (p?.connected && p.mapping === 'standard') return p;
+    return null;
+  }
+}

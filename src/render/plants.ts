@@ -1,0 +1,370 @@
+// Trees from branch cards, grass and shrubs. Leaves let the low sun through.
+
+import {
+  BufferAttribute, BufferGeometry, Color, DoubleSide, FrontSide, Group, InstancedMesh, Matrix4, Mesh, MeshStandardMaterial, Quaternion, Vector3, type Material, type Texture,
+} from 'three';
+import type { GLTF } from 'three/examples/jsm/loaders/GLTFLoader.js';
+import { clamp, lerp, smoothstep } from '../sim/math.ts';
+import { fbm2, makeRng, noise2, type Rng } from '../sim/rng.ts';
+import type { Track } from '../sim/track.ts';
+import { dryness, visualHeight } from './ground.ts';
+import type { Lighting, ShaderPatch } from './lighting.ts';
+
+export const wind = { value: 0 };
+
+/** Light that shines through a leaf when the sun is behind it. */
+function leafPatch(key: string, translucency: number, tint: string, sway: number): ShaderPatch {
+  return {
+    key,
+    apply(shader) {
+      shader.uniforms.uWind = wind;
+      shader.vertexShader = shader.vertexShader
+        .replace('#include <common>', '#include <common>\nuniform float uWind; attribute float aFlex;')
+        .replace('#include <begin_vertex>', /* glsl */`#include <begin_vertex>
+          #ifdef USE_INSTANCING
+            vec3 root = instanceMatrix[3].xyz;
+            float gust = sin(uWind * 1.3 + root.x * 0.11 + root.z * 0.07) + 0.5 * sin(uWind * 3.1 + root.x * 0.9 + position.x * 3.0);
+            transformed.xz += vec2(0.8, 0.35) * gust * aFlex * ${sway.toFixed(3)};
+          #endif`);
+      shader.fragmentShader = shader.fragmentShader
+        .replace('#include <lights_physical_pars_fragment>', /* glsl */`#include <lights_physical_pars_fragment>
+          void RE_Direct_Leaf(const in IncidentLight light, const in vec3 p, const in vec3 n, const in vec3 v, const in vec3 cn, const in PhysicalMaterial mat, inout ReflectedLight r) {
+            float ndl = dot(n, light.direction);
+            float front = clamp((ndl + 0.35) / 1.35, 0.0, 1.0);
+            float through = clamp((-ndl + 0.5) / 1.5, 0.0, 1.0);
+            float toward = pow(clamp(dot(-v, light.direction), 0.0, 1.0), 5.0);
+            vec3 trans = mat.diffuseColor * ${tint} * (0.45 * through + 1.5 * toward) * ${translucency.toFixed(2)};
+            r.directDiffuse += light.color * RECIPROCAL_PI * (mat.diffuseColor * front + trans);
+          }
+          #undef RE_Direct
+          #define RE_Direct RE_Direct_Leaf`);
+    },
+  };
+}
+
+interface Builder { pos: number[]; nor: number[]; uv: number[]; flex: number[]; index: number[] }
+const builder = (): Builder => ({ pos: [], nor: [], uv: [], flex: [], index: [] });
+
+function toGeometry(b: Builder): BufferGeometry {
+  const g = new BufferGeometry();
+  g.setAttribute('position', new BufferAttribute(new Float32Array(b.pos), 3));
+  g.setAttribute('normal', new BufferAttribute(new Float32Array(b.nor), 3));
+  g.setAttribute('uv', new BufferAttribute(new Float32Array(b.uv), 2));
+  g.setAttribute('aFlex', new BufferAttribute(new Float32Array(b.flex), 1));
+  g.setIndex(b.index);
+  g.computeBoundingSphere();
+  return g;
+}
+
+/** One bent branch card; `u0..u1` picks the picture in the atlas. */
+function card(b: Builder, root: Vector3, dir: Vector3, side: Vector3, len: number, width: number, droop: number, u0: number, u1: number, segments: number, centre: Vector3): void {
+  const base = b.pos.length / 3;
+  const p = new Vector3();
+  const n = new Vector3();
+  for (let i = 0; i <= segments; i++) {
+    const t = i / segments;
+    for (const s of [-1, 1]) {
+      p.copy(root).addScaledVector(dir, len * t).addScaledVector(side, (s * width) / 2);
+      p.y -= droop * len * t * t + Math.abs(s) * width * 0.08;
+      b.pos.push(p.x, p.y, p.z);
+      // Normals point away from the crown, so the tree is shaded as one volume.
+      n.copy(p).sub(centre).normalize();
+      n.y = n.y * 0.6 + 0.35;
+      n.normalize();
+      b.nor.push(n.x, n.y, n.z);
+      b.uv.push(s < 0 ? u0 : u1, 1 - t); // KTX2: v = 0 is the top row
+      b.flex.push(t * len * 0.35 + p.y * 0.05);
+    }
+  }
+  for (let i = 0; i < segments; i++) {
+    const a = base + i * 2;
+    b.index.push(a, a + 1, a + 2, a + 1, a + 3, a + 2);
+  }
+}
+
+function trunk(height: number, radius: number, sides: number, lean: number): BufferGeometry {
+  const b = builder();
+  const rings = 5;
+  for (let r = 0; r <= rings; r++) {
+    const t = r / rings;
+    const rad = radius * (1 - 0.93 * t) * (r === 0 ? 1.35 : 1);
+    for (let i = 0; i <= sides; i++) {
+      const a = (i / sides) * Math.PI * 2;
+      b.pos.push(Math.cos(a) * rad + lean * t * t, height * t - 0.2, Math.sin(a) * rad);
+      b.nor.push(Math.cos(a), 0.1, Math.sin(a));
+      b.uv.push((i / sides) * 2, (height * t) / 1.6);
+      b.flex.push(height * t * 0.05);
+    }
+  }
+  for (let r = 0; r < rings; r++) for (let i = 0; i < sides; i++) {
+    const a = r * (sides + 1) + i;
+    b.index.push(a, a + sides + 1, a + 1, a + 1, a + sides + 1, a + sides + 2);
+  }
+  return toGeometry(b);
+}
+
+interface TreeShape { crown: BufferGeometry; trunk: BufferGeometry }
+
+function makeTree(kind: 'fir' | 'pine', seed: number, detail: number): TreeShape {
+  const rnd = makeRng(seed);
+  const b = builder();
+  const height = kind === 'fir' ? 11.5 : 12.5;
+  const lean = (rnd() - 0.5) * (kind === 'fir' ? 0.2 : 0.9);
+  const sector = kind === 'fir' ? 0 : 0.5;
+  const dir = new Vector3();
+  const side = new Vector3();
+  const root = new Vector3();
+  const centre = new Vector3();
+  const place = (t: number, len: number, rise: number, droop: number, width: number, segs: number, angle: number): void => {
+    dir.set(Math.cos(angle) * Math.cos(rise), Math.sin(rise), Math.sin(angle) * Math.cos(rise));
+    side.set(-Math.sin(angle), (rnd() - 0.5) * 0.7, Math.cos(angle)).normalize();
+    root.set(lean * t * t, height * t, 0);
+    centre.set(lean * t * t, height * t - len * 0.35, 0);
+    const u = sector + (rnd() < 0.5 ? 0 : 0.25);
+    card(b, root, dir, side, len, width, droop, u + 0.004, u + 0.246, segs, centre);
+  };
+  if (kind === 'fir') {
+    const whorls = Math.round(24 * detail) + 5;
+    const slim = 0.85 + rnd() * 0.35;
+    for (let i = 0; i < whorls; i++) {
+      const t = 0.07 + 0.89 * (i / (whorls - 1)) ** 0.92;
+      const len = (3.0 * (1 - t) ** 0.82 + 0.32) * slim * (0.86 + 0.28 * rnd());
+      const n = Math.max(3, Math.round((detail > 0.5 ? 8 : 4) * (1 - 0.55 * t)));
+      const turn = rnd() * 6.28;
+      for (let k = 0; k < n; k++) place(t + (rnd() - 0.5) * 0.02, len, lerp(-0.12, 0.62, t * t), 0.2 * (1 - t), len * lerp(detail > 0.5 ? 0.62 : 1.15, 0.8, t), detail > 0.5 ? 3 : 1, turn + (k / n) * 6.28 + (rnd() - 0.5) * 0.4);
+    }
+  } else {
+    const clusters = Math.round(46 * detail) + 14;
+    for (let i = 0; i < clusters; i++) {
+      const t = 0.46 + 0.52 * (i / clusters);
+      const round = Math.sin(clamp((t - 0.4) / 0.62, 0, 1) * Math.PI) ** 0.7;
+      const len = (0.8 + 2.1 * round) * (0.75 + 0.5 * rnd());
+      const a = rnd() * 6.28;
+      place(t, len, 0.1 + 0.55 * rnd(), 0.05, len * (detail > 0.5 ? 0.7 : 1.1), detail > 0.5 ? 2 : 1, a);
+      if (detail > 0.5) place(t, len * 0.85, 0.35 + 0.5 * rnd(), 0, len * 0.7, 2, a + 0.5);
+    }
+    place(0.96, 1.3, 1.3, 0, 1.0, 1, rnd() * 6.28);
+    place(0.96, 1.3, 1.3, 0, 1.0, 1, rnd() * 6.28);
+  }
+  return { crown: toGeometry(b), trunk: trunk(height * 0.98, kind === 'fir' ? 0.17 : 0.2, detail > 0.5 ? 9 : 5, lean) };
+}
+
+export interface TreeSpot { x: number; z: number; scale: number; yaw: number; kind: number; edge: number }
+
+/** Where trees stand. Shared with the physics, so trunks near the track are solid. */
+export function treeSpots(track: Track, seed: number, sun: { x: number; z: number }): TreeSpot[] {
+  const rnd = makeRng(seed * 31 + 5);
+  const out: TreeSpot[] = [];
+  const cell = 5.2;
+  const { minX, maxX, minZ, maxZ } = track.bounds;
+  for (let gx = minX + 4; gx < maxX - 4; gx += cell) {
+    for (let gz = minZ + 4; gz < maxZ - 4; gz += cell) {
+      const x = gx + rnd() * cell;
+      const z = gz + rnd() * cell;
+      const keep = rnd();
+      const scale = 0.62 + rnd() * 0.62;
+      const yaw = rnd() * 6.28;
+      const pick = rnd();
+      const at = track.locate(x, z);
+      if (at.edge < 11) continue;
+      const wood = fbm2(x / 48, z / 48, 3, 90);
+      // Forest closes in with distance; near the track only groups and single trees.
+      let density = smoothstep(0.12, 0.42, wood) * smoothstep(12, 26, at.edge) * 0.55 + smoothstep(48, 74, at.edge) * 0.95;
+      // Keep a gap towards the sun, or the track would lie in shadow all the way.
+      const p = track.position(at.s, 0);
+      const l = Math.hypot(x - p.x, z - p.z);
+      const toSun = ((x - p.x) * sun.x + (z - p.z) * sun.z) / Math.max(l, 1) / Math.hypot(sun.x, sun.z);
+      if (toSun > 0.3 && at.edge < 62) density *= 0.1;
+      if (keep > density) continue;
+      out.push({ x, z, scale, yaw, kind: Math.floor(pick * 4.999), edge: at.edge });
+    }
+  }
+  return out;
+}
+
+const UP = new Vector3(0, 1, 0);
+
+/** Splits instances into map squares so the camera can skip most of them. */
+function scatter(group: Group, geometry: BufferGeometry, material: Material, items: { m: Matrix4; c: Color }[], size: number, cast: boolean): void {
+  const cells = new Map<string, { m: Matrix4; c: Color }[]>();
+  for (const it of items) {
+    const e = it.m.elements;
+    const key = `${Math.floor(e[12]! / size)},${Math.floor(e[14]! / size)}`;
+    (cells.get(key) ?? cells.set(key, []).get(key)!).push(it);
+  }
+  for (const list of cells.values()) {
+    const mesh = new InstancedMesh(geometry, material, list.length);
+    list.forEach((it, i) => { mesh.setMatrixAt(i, it.m); mesh.setColorAt(i, it.c); });
+    mesh.castShadow = cast;
+    mesh.receiveShadow = true;
+    mesh.computeBoundingSphere();
+    group.add(mesh);
+  }
+}
+
+export interface PlantOptions { grass: number }
+
+export class Plants {
+  readonly group = new Group();
+
+  constructor(track: Track, lighting: Lighting, spots: TreeSpot[], tex: { treeCards: Texture; grassCards: Texture; bark: Texture }, models: { shrub: GLTF; dryGrass: GLTF }, options: PlantOptions) {
+    this.trees(track, lighting, spots, tex);
+    if (options.grass > 0) this.grass(track, lighting, tex.grassCards, options.grass);
+    this.details(track, lighting, models, options.grass);
+  }
+
+  private trees(track: Track, lighting: Lighting, spots: TreeSpot[], tex: { treeCards: Texture; bark: Texture }): void {
+    const leaves = lighting.setup(new MeshStandardMaterial({ map: tex.treeCards, alphaTest: 0.36, side: DoubleSide, roughness: 0.8 }), leafPatch('tree', 0.5, 'vec3(1.25,1.2,0.5)', 0.012));
+    // Keep crown normals as built: with DoubleSide three would flip them per face.
+    unflip(leaves);
+    const bark = lighting.setup(new MeshStandardMaterial({ map: tex.bark, roughness: 0.95, color: 0xd8c8b8, side: FrontSide }));
+    const kinds = ['fir', 'fir', 'fir', 'pine', 'pine'] as const;
+    for (const near of [true, false]) {
+      kinds.forEach((kind, k) => {
+        const shape = makeTree(kind, 300 + k * 7, near ? 1 : 0.22);
+        const items = spots.filter((s) => s.kind === k && s.edge < 34 === near).map((s) => {
+          const y = track.height(s.x, s.z);
+          const m = new Matrix4().compose(new Vector3(s.x, y - 0.1, s.z), new Quaternion().setFromAxisAngle(UP, s.yaw), new Vector3(s.scale, s.scale * (0.92 + 0.2 * ((s.yaw * 7) % 1)), s.scale));
+          const v = 0.78 + 0.4 * ((s.yaw * 13) % 1);
+          return { m, c: new Color(v * (0.95 + 0.2 * ((s.yaw * 5) % 1)), v, v * 0.92) };
+        });
+        scatter(this.group, shape.crown, leaves, items, 48, true);
+        scatter(this.group, shape.trunk, bark, items, 48, near);
+      });
+    }
+  }
+
+  /** Patches of grass tufts. The dry variant follows the dry ground texture. */
+  private grass(track: Track, lighting: Lighting, cards: Texture, density: number): void {
+    const material = lighting.setup(new MeshStandardMaterial({ map: cards, alphaTest: 0.34, side: DoubleSide, roughness: 0.9 }), leafPatch('grass', 0.85, 'vec3(1.2,1.05,0.55)', 0.05));
+    unflip(material);
+    const rnd = makeRng(977);
+    const size = 1.5;
+    const shapes: BufferGeometry[] = [];
+    for (const row of [0, 1]) for (let i = 0; i < 3; i++) shapes.push(tuftPatch(makeRng(60 + row * 10 + i), size, row === 1, 26));
+    const lists: { m: Matrix4; c: Color }[][] = shapes.map(() => []);
+    const { minX, maxX, minZ, maxZ } = track.bounds;
+    const normal = new Vector3();
+    const q = new Quaternion();
+    const turn = new Quaternion();
+    for (let gx = minX; gx < maxX; gx += size) {
+      for (let gz = minZ; gz < maxZ; gz += size) {
+        const x = gx + rnd() * 0.6;
+        const z = gz + rnd() * 0.6;
+        const roll = rnd();
+        const yaw = rnd() * 6.28;
+        const vary = rnd();
+        const at = track.locate(x, z);
+        if (at.edge < 0.9 || at.edge > 40) continue;
+        // Bare near the track, dense in the meadow, thinner far away where the texture is enough.
+        const bare = noise2(x / 5, z / 5, 33) * 0.35;
+        const cover = smoothstep(0.9, 4.6, at.edge + bare * 4) * (1 - 0.72 * smoothstep(14, 36, at.edge));
+        if (roll > cover * density) continue;
+        const dry = dryness(x, z, at);
+        const s = (0.62 + 0.55 * vary) * lerp(0.62, 1.15, smoothstep(1, 8, at.edge)) * (1 + 0.45 * smoothstep(16, 36, at.edge));
+        const e = 0.7;
+        normal.set(track.height(x - e, z) - track.height(x + e, z), 2 * e, track.height(x, z - e) - track.height(x, z + e)).normalize();
+        q.setFromUnitVectors(UP, normal).multiply(turn.setFromAxisAngle(UP, yaw));
+        const m = new Matrix4().compose(new Vector3(x, visualHeight(track, x, z, at) - 0.03, z), q, new Vector3(1 + s * 0.3, s, 1 + s * 0.3));
+        const v = 0.72 + 0.4 * vary;
+        const kind = (dry + (vary - 0.5) * 0.5 > 0.5 ? 3 : 0) + Math.floor(yaw) % 3;
+        const dusty = 1 - smoothstep(1, 9, at.edge);
+        lists[kind]!.push({ m, c: new Color(v * lerp(1, 1.1, dusty), v * lerp(1, 0.98, dusty), v * lerp(0.95, 0.82, dusty)) });
+      }
+    }
+    lists.forEach((list, i) => scatter(this.group, shapes[i]!, material, list, 21, false));
+  }
+
+  private details(track: Track, lighting: Lighting, models: { shrub: GLTF; dryGrass: GLTF }, density: number): void {
+    const rnd = makeRng(1234);
+    const { minX, maxX, minZ, maxZ } = track.bounds;
+    const sets: [GLTF, number, number, number, number, number, string][] = [
+      // model, tries, min edge, max edge, scale from, scale to, shader key
+      [models.shrub, 1500 * density, 4, 40, 2.2, 5.2, 'shrub'],
+      [models.dryGrass, 5200 * density, 1.2, 16, 0.9, 2.1, 'drygrass'],
+    ];
+    for (const [gltf, tries, lo, hi, s0, s1, key] of sets) {
+      const meshes: Mesh[] = [];
+      gltf.scene.updateMatrixWorld(true);
+      gltf.scene.traverse((o) => { if ((o as Mesh).isMesh) meshes.push(o as Mesh); });
+      const src = meshes[0]!.material as MeshStandardMaterial;
+      const material = lighting.setup(new MeshStandardMaterial({ map: src.map, alphaTest: 0.4, side: DoubleSide, roughness: 0.85 }), leafPatch(key, 0.7, 'vec3(1.2,1.1,0.6)', 0.02));
+      unflip(material);
+      const lists: { m: Matrix4; c: Color }[][] = meshes.map(() => []);
+      for (let i = 0; i < tries; i++) {
+        const s = rnd() * track.length;
+        const side = rnd() < 0.5 ? -1 : 1;
+        const p = track.position(s, side * (track.sample(track.width, s) + lerp(lo, hi, rnd() ** 1.6)));
+        if (p.x < minX || p.x > maxX || p.z < minZ || p.z > maxZ) continue;
+        const at = track.locate(p.x, p.z);
+        if (at.edge < lo || noise2(p.x / 7, p.z / 7, key.length) < -0.1) continue;
+        const k = lerp(s0, s1, rnd());
+        const mesh = Math.floor(rnd() * meshes.length);
+        const m = new Matrix4().compose(new Vector3(p.x, visualHeight(track, p.x, p.z, at) - 0.02, p.z), new Quaternion().setFromAxisAngle(UP, rnd() * 6.28), new Vector3(k, k * (0.8 + 0.4 * rnd()), k));
+        m.multiply(meshes[mesh]!.matrixWorld);
+        const v = 0.8 + 0.35 * rnd();
+        lists[mesh]!.push({ m, c: new Color(v, v, v * 0.94) });
+      }
+      meshes.forEach((mesh, i) => {
+        const g = plain(mesh.geometry);
+        g.computeBoundingBox();
+        const pos = g.getAttribute('position');
+        const flex = new Float32Array(pos.count);
+        for (let j = 0; j < pos.count; j++) flex[j] = Math.max(0, pos.getY(j)) * 0.4;
+        g.setAttribute('aFlex', new BufferAttribute(flex, 1));
+        scatter(this.group, g, material, lists[i]!, 30, false);
+      });
+    }
+  }
+}
+
+/** Copies a quantised geometry into plain floats. */
+export function plain(src: BufferGeometry): BufferGeometry {
+  const g = new BufferGeometry();
+  for (const name of ['position', 'normal', 'uv']) {
+    const a = src.getAttribute(name);
+    if (!a) continue;
+    const out = new Float32Array(a.count * a.itemSize);
+    for (let i = 0; i < a.count; i++) for (let k = 0; k < a.itemSize; k++) out[i * a.itemSize + k] = a.getComponent(i, k);
+    g.setAttribute(name, new BufferAttribute(out, a.itemSize));
+  }
+  if (src.index) g.setIndex(src.index.clone());
+  return g;
+}
+
+function unflip(m: Material): void {
+  const prev = m.onBeforeCompile;
+  m.onBeforeCompile = (shader, renderer) => {
+    prev.call(m, shader, renderer);
+    shader.fragmentShader = shader.fragmentShader.replace('#include <normal_fragment_begin>', 'vec3 normal = normalize( vNormal ); vec3 nonPerturbedNormal = normal;');
+  };
+}
+
+function tuftPatch(rnd: Rng, size: number, dry: boolean, count: number): BufferGeometry {
+  const b = builder();
+  for (let i = 0; i < count; i++) {
+    const x = (rnd() - 0.5) * size;
+    const z = (rnd() - 0.5) * size;
+    const w = 0.34 + rnd() * 0.26;
+    const h = w * (0.75 + rnd() * 0.5);
+    const sprite = Math.floor(rnd() * 5);
+    const a0 = rnd() * Math.PI;
+    // Atlas: five columns, green row on top, tufts fill the lower part of a cell.
+    const u0 = sprite / 5 + 0.006;
+    const u1 = (sprite + 1) / 5 - 0.006;
+    const v0 = dry ? 0.997 : 0.497;
+    const v1 = v0 - 0.31;
+    for (const turn of [0, Math.PI / 2]) {
+      const c = Math.cos(a0 + turn) * w * 0.5;
+      const s = Math.sin(a0 + turn) * w * 0.5;
+      const lx = (rnd() - 0.5) * 0.1;
+      const lz = (rnd() - 0.5) * 0.1;
+      const base = b.pos.length / 3;
+      b.pos.push(x - c, 0, z - s, x + c, 0, z + s, x - c + lx, h, z - s + lz, x + c + lx, h, z + s + lz);
+      for (const top of [0, 0, 1, 1]) { b.nor.push(lx * 2, 1, lz * 2); b.flex.push(top * h); }
+      b.uv.push(u0, v0, u1, v0, u0, v1, u1, v1);
+      b.index.push(base, base + 1, base + 2, base + 1, base + 3, base + 2);
+    }
+  }
+  return toGeometry(b);
+}
