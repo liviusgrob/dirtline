@@ -1,20 +1,17 @@
 // Draw calls and triangles of whole frames, shadows and post-processing included,
 // with eight cars at many moments and from every camera. Fails above the budget.
 //   npm run build && npm run check:budget [-- --q medium --calls 400 --triangles 1500000]
-import { spawn } from 'node:child_process';
-import { createRequire } from 'node:module';
+import { launch, serve } from './chrome.mjs';
 
-const { chromium } = createRequire(import.meta.url)('playwright');
 const args = process.argv.slice(2);
 const opt = (name, fallback) => { const i = args.indexOf(`--${name}`); return i < 0 ? fallback : args[i + 1]; };
 const quality = opt('q', 'medium');
 const limit = { calls: Number(opt('calls', 400)), triangles: Number(opt('triangles', 1.5e6)) };
 const port = 4188;
-const server = spawn(process.execPath, ['node_modules/vite/bin/vite.js', 'preview', '--port', String(port), '--strictPort', '--bypass-lock'], { stdio: 'ignore', cwd: new URL('..', import.meta.url).pathname });
+const server = await serve(port);
 let bad = false;
 try {
-  for (let i = 0; i < 60; i++) { try { await fetch(`http://localhost:${port}/`); break; } catch { await new Promise((r) => setTimeout(r, 250)); } }
-  const browser = await chromium.launch({ args: ['--use-angle=swiftshader', '--enable-unsafe-swiftshader', '--ignore-gpu-blocklist'] });
+  const browser = await launch();
   const rows = await Promise.all(['chase', 'track', 'hood', 'cockpit'].map(async (cam) => {
     const page = await browser.newPage({ viewport: { width: 256, height: 144 } });
     await page.goto(`http://localhost:${port}/?shot=1&t=1&cam=${cam}&q=${quality}`);

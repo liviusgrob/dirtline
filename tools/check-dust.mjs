@@ -3,16 +3,13 @@
 // tenth moment's lists, and measures on 45 points of every car how much of it
 // the drawn dust lets through, with the same falloff as the shader.
 //   npm run build && npm run check:dust
-import { spawn } from 'node:child_process';
-import { createRequire } from 'node:module';
+import { launch, serve } from './chrome.mjs';
 
-const { chromium } = createRequire(import.meta.url)('playwright');
 const port = 4186;
-const server = spawn(process.execPath, ['node_modules/vite/bin/vite.js', 'preview', '--port', String(port), '--strictPort', '--bypass-lock'], { stdio: 'ignore', cwd: new URL('..', import.meta.url).pathname });
+const server = await serve(port);
 let bad = false;
 try {
-  for (let i = 0; i < 60; i++) { try { await fetch(`http://localhost:${port}/`); break; } catch { await new Promise((r) => setTimeout(r, 250)); } }
-  const browser = await chromium.launch({ args: ['--use-angle=swiftshader', '--enable-unsafe-swiftshader', '--ignore-gpu-blocklist'] });
+  const browser = await launch();
   const rows = await Promise.all([['chase', 1], ['chase', 4], ['chase', 8], ['cockpit', 6], ['track', 2]].map(async ([cam, place]) => {
     const page = await browser.newPage({ viewport: { width: 256, height: 144 } });
     await page.goto(`http://localhost:${port}/?shot=1&t=0&cam=${cam}&place=${place}&q=high`);

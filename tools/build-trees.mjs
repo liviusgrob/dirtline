@@ -5,15 +5,14 @@
 // The checker plate and the size reference of the pines are left out.
 //   node tools/build-trees.mjs && node tools/build-textures.mjs trees
 import fs from 'node:fs';
-import { createRequire } from 'node:module';
 import { Document, NodeIO } from '@gltf-transform/core';
 import { ALL_EXTENSIONS } from '@gltf-transform/extensions';
 import { meshopt } from '@gltf-transform/functions';
 import { MeshoptDecoder, MeshoptEncoder, MeshoptSimplifier } from 'meshoptimizer';
 import sharp from 'sharp';
+import { launch, ROOT } from './chrome.mjs';
 
 await Promise.all([MeshoptEncoder.ready, MeshoptDecoder.ready, MeshoptSimplifier.ready]);
-const ROOT = new URL('..', import.meta.url).pathname;
 const CACHE = `${ROOT}.cache/trees/`;
 fs.mkdirSync(CACHE, { recursive: true });
 const io = new NodeIO().registerExtensions(ALL_EXTENSIONS).registerDependencies({ 'meshopt.encoder': MeshoptEncoder, 'meshopt.decoder': MeshoptDecoder });
@@ -143,11 +142,10 @@ await layer(2, sharp(await sharp(texture('trees-birch', /^Birch_bark_base/)).res
 await layer(3, sharp(texture('trees-birch', /^Birch_Atlas_base/)).resize(SIZE, SIZE, { fit: 'fill' }));
 
 // ---- Pictures of the full trees, taken in Chrome from the front and the side.
-const { chromium } = createRequire(import.meta.url)('playwright');
 const [CW, CH] = [256, 512];
 const full = TREES.map((t) => build(t, t.full, 1e9, 1));
 const three = fs.readFileSync(`${ROOT}node_modules/three/build/three.module.js`, 'utf8'), core = fs.readFileSync(`${ROOT}node_modules/three/build/three.core.js`, 'utf8');
-const browser = await chromium.launch({ args: ['--use-angle=swiftshader', '--enable-unsafe-swiftshader', '--ignore-gpu-blocklist'] });
+const browser = await launch();
 const page = await browser.newPage();
 await page.route('**/*', (r) => { const u = r.request().url(); return r.fulfill(u.endsWith('three.module.js') ? { contentType: 'text/javascript', body: three } : u.endsWith('three.core.js') ? { contentType: 'text/javascript', body: core } : { contentType: 'text/html', body: '<body></body>' }); });
 await page.goto('http://trees.local/');

@@ -1,16 +1,14 @@
 // Photographs the built game in Chrome (software rendering):
 //   npm run build && node tools/shots.mjs [--size 960x540] [--scale 1] [--q high] [--jobs 2] [cam:t[:yaw,pitch,dist,fov] ...]
-import { spawn } from 'node:child_process';
 import fs from 'node:fs';
-import { createRequire } from 'node:module';
+import { launch, ROOT, serve } from './chrome.mjs';
 
-const { chromium } = createRequire(import.meta.url)('playwright');
 const args = process.argv.slice(2);
 const opt = (name, fallback) => { const i = args.indexOf(`--${name}`); return i < 0 ? fallback : args.splice(i, 2)[1]; };
 const [width, height] = opt('size', '1920x1080').split('x').map(Number);
 const scale = Number(opt('scale', 1));
 const quality = opt('q', 'high');
-const out = opt('out', new URL('../.shots', import.meta.url).pathname);
+const out = opt('out', `${ROOT}.shots`);
 const port = Number(opt('port', 4179));
 const jobs = Number(opt('jobs', 1));
 const seed = opt('seed', 1);
@@ -18,11 +16,10 @@ const place = opt('place', 2);
 const list = args.length ? args : ['chase:7', 'hood:20', 'cockpit:33', 'track:3', 'track:16', 'track:24', 'track:30'];
 fs.mkdirSync(out, { recursive: true });
 
-const server = spawn(process.execPath, ['node_modules/vite/bin/vite.js', 'preview', '--port', String(port), '--strictPort', '--bypass-lock'], { stdio: ['ignore', 'ignore', 'inherit'], cwd: new URL('..', import.meta.url).pathname });
+const server = await serve(port);
 let failed = 0;
 try {
-  for (let i = 0; ; i++) { try { await fetch(`http://localhost:${port}/`); break; } catch (e) { if (i > 50) throw e; await new Promise((r) => setTimeout(r, 200)); } }
-  const browser = await chromium.launch({ args: ['--use-angle=swiftshader', '--enable-unsafe-swiftshader', '--ignore-gpu-blocklist'] });
+  const browser = await launch();
   const queue = [...list];
   const worker = async () => {
     for (let job = queue.shift(); job; job = queue.shift()) {

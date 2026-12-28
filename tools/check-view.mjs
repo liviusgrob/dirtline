@@ -1,15 +1,12 @@
 // Free view for the cameras in the car: 105 rays per camera and model against
 // every visible triangle of the body. Run after `npm run build`: node tools/check-view.mjs
-import { spawn } from 'node:child_process';
-import { createRequire } from 'node:module';
+import { launch, serve } from './chrome.mjs';
 
-const { chromium } = createRequire(import.meta.url)('playwright');
 const port = 4187;
-const server = spawn(process.execPath, ['node_modules/vite/bin/vite.js', 'preview', '--port', String(port), '--strictPort', '--bypass-lock'], { stdio: 'ignore', cwd: new URL('..', import.meta.url).pathname });
+const server = await serve(port);
 let blocked = 0;
 try {
-  for (let i = 0; i < 60; i++) { try { await fetch(`http://localhost:${port}/`); break; } catch { await new Promise((r) => setTimeout(r, 250)); } }
-  const browser = await chromium.launch({ args: ['--use-angle=swiftshader', '--enable-unsafe-swiftshader', '--ignore-gpu-blocklist'] });
+  const browser = await launch();
   const page = await browser.newPage({ viewport: { width: 320, height: 180 } });
   await page.goto(`http://localhost:${port}/?shot=1&t=0.1&cam=hood&q=low`);
   await page.waitForFunction(() => document.title === 'shot ready', null, { timeout: 90000 });

@@ -7,9 +7,9 @@ import { compactPrimitive, dedup, meshopt, prune, simplifyPrimitive, transformMe
 import { ktx2 } from 'ktx2-encoder/gltf-transform';
 import { MeshoptDecoder, MeshoptEncoder, MeshoptSimplifier } from 'meshoptimizer';
 import sharp from 'sharp';
+import { ROOT } from './chrome.mjs';
 
 await Promise.all([MeshoptEncoder.ready, MeshoptDecoder.ready, MeshoptSimplifier.ready]);
-const ROOT = new URL('..', import.meta.url).pathname;
 const io = new NodeIO().registerExtensions(ALL_EXTENSIONS).registerDependencies({ 'meshopt.encoder': MeshoptEncoder, 'meshopt.decoder': MeshoptDecoder });
 
 const triangles = (mesh) => mesh.listPrimitives().reduce((a, p) => a + p.getIndices().getCount() / 3, 0);

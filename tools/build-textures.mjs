@@ -4,8 +4,9 @@ import fs from 'node:fs';
 import { fork } from 'node:child_process';
 import sharp from 'sharp';
 import { encodeToKTX2 } from 'ktx2-encoder';
+import { fileURLToPath } from 'node:url';
+import { ROOT } from './chrome.mjs';
 
-const ROOT = new URL('..', import.meta.url).pathname;
 const RAW = `${ROOT}.cache/raw/`;
 const OUT = `${ROOT}public/assets/`;
 
@@ -235,5 +236,5 @@ if (job && job !== 'trees') {
 // `trees` stands for its six layers.
 const queue = job === 'trees' ? all.filter((j) => j.startsWith('tree:')) : all;
 await Promise.all([0, 1, 2, 3].map(async () => {
-  for (let j = queue.shift(); j; j = queue.shift()) await new Promise((ok, bad) => fork(new URL(import.meta.url).pathname, [j]).on('exit', (c) => (c ? bad(new Error(`${j} failed`)) : ok())));
+  for (let j = queue.shift(); j; j = queue.shift()) await new Promise((ok, bad) => fork(fileURLToPath(import.meta.url), [j]).on('exit', (c) => (c ? bad(new Error(`${j} failed`)) : ok())));
 }));

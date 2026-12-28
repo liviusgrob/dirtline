@@ -7,13 +7,11 @@
 //   - new pairs of shader and vertex layout or target: the Windows driver
 //     translates a shader again for each of them, at the moment of drawing
 //   npm run build && npm run check:hitches [-- "bench=1&q=high"]
-import { spawn } from 'node:child_process';
-import { createRequire } from 'node:module';
+import { launch, serve } from './chrome.mjs';
 
-const { chromium } = createRequire(import.meta.url)('playwright');
 const queries = process.argv.slice(2).length ? process.argv.slice(2) : ['bench=1'];
 const port = 4189;
-const server = spawn(process.execPath, ['node_modules/vite/bin/vite.js', 'preview', '--port', String(port), '--strictPort', '--bypass-lock'], { stdio: 'ignore', cwd: new URL('..', import.meta.url).pathname });
+const server = await serve(port);
 
 /** Runs in the page before anything else. */
 function spy() {
@@ -70,10 +68,9 @@ function spy() {
 
 let bad = false;
 try {
-  for (let i = 0; i < 60; i++) { try { await fetch(`http://localhost:${port}/`); break; } catch { await new Promise((r) => setTimeout(r, 250)); } }
   await Promise.all(queries.map(async (query) => {
     // A new process with a new profile: no cache of any kind.
-    const browser = await chromium.launch({ args: ['--use-angle=swiftshader', '--enable-unsafe-swiftshader', '--ignore-gpu-blocklist', '--disable-gpu-shader-disk-cache', '--disk-cache-size=1'] });
+    const browser = await launch('--disable-gpu-shader-disk-cache', '--disk-cache-size=1');
     const page = await browser.newPage({ viewport: { width: 480, height: 270 } });
     const errors = [];
     page.on('pageerror', (e) => errors.push(e.message));

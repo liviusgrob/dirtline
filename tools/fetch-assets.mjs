@@ -2,8 +2,9 @@
 // results in public/assets are committed, so only a rebuild needs this step.
 import fs from 'node:fs';
 import path from 'node:path';
+import { ROOT } from './chrome.mjs';
 
-const RAW = new URL('../.cache/raw/', import.meta.url).pathname;
+const RAW = `${ROOT}.cache/raw/`;
 const api = async (id) => (await fetch(`https://api.polyhaven.com/files/${id}`)).json();
 
 async function save(url, file) {
