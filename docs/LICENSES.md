@@ -13,6 +13,7 @@ Stand 28.12.2026, Entwurf für die Übergabe. Das ist eine sorgfältige Auflistu
 | ⚠️ | Der Name DIRTLINE | Nicht auf Markenrechte geprüft. | Vor dem Verkauf eine Markensuche machen, mindestens Schweiz, EU und USA. |
 | ⚠️ | Erfundene Namen: Autos (Ravik R4, Solvar C2), Sponsoren (NORDHANG, Lindöl, KORVA, HELMRA, waldtal.), Fahrer, Lindenhof | Ausgedacht, aber nicht auf gleichnamige Firmen oder Personen geprüft. Ein früherer Sponsor hiess BRISK. So heisst ein echter Hersteller von Zündkerzen, der Name ist ersetzt. | Namen vor dem Verkauf nachschlagen. |
 | ⚠️ | Schriften Arial, Arial Black, Georgia, Trebuchet MS | Das Spiel nutzt die Schriften, die auf dem Rechner sind, und liefert keine mit. Mitliefern wäre nicht erlaubt. | Für die PC-Version eine freie Schrift einbauen, zum Beispiel unter der SIL Open Font License. |
+| ⚠️ | Der eigene Code | Das Repository ist öffentlich und hat keine Lizenzdatei. Andere dürfen den Code damit ansehen, aber nicht verwenden. | Vor dem Verkauf entscheiden, ob das Repository privat wird. GitHub Pages braucht bei privaten Repositories ein bezahltes Konto. |
 
 ## Modelle im Spiel
 

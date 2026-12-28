@@ -443,7 +443,8 @@ export async function start(canvas: HTMLCanvasElement, ui: HTMLElement, options:
 
   const tick = (now: number): void => {
     requestAnimationFrame(tick);
-    const ms = now - last;
+    // The first picture may carry a stamp from just before the clock was read.
+    const ms = Math.max(0, now - last);
     last = now;
     input.poll();
     if (paused || bench?.done) return;

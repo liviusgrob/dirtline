@@ -54,4 +54,5 @@ html, body { margin: 0; height: 100%; background: #0c1113; overflow: hidden; }
 .result table + div { margin-top: 18px; }
 /* The menu lies over a running race: only the pictures, no graphics. */
 #ui:has(.start:not([hidden])) :is(.tower, .lights) { display: none; }
+#ui:has(.result:not([hidden])) .note { display: none; }
 @media (max-width: 500px) { .lights { top: 270px; } }
