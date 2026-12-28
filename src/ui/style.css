@@ -1,0 +1,45 @@
+:root { --ink: #f6f2e8; --deep: #10222a; --hot: #e2530f; font-family: "Helvetica Neue", Arial, sans-serif; color: var(--ink); }
+* { box-sizing: border-box; }
+html, body { margin: 0; height: 100%; background: #0c1113; overflow: hidden; }
+#view { position: fixed; inset: 0; width: 100%; height: 100%; display: block; }
+#ui { position: fixed; inset: 0; pointer-events: none; font-variant-numeric: tabular-nums; }
+#ui button, #ui input, #ui a, #ui summary, .tuning, .pause { pointer-events: auto; }
+
+#loading { position: fixed; inset: 0; display: grid; place-content: center; gap: 14px; justify-items: center; background: #0c1113; transition: opacity .5s; }
+#loading b { font: italic 900 52px "Arial Black", Arial, sans-serif; }
+#loading .bar { width: 260px; height: 3px; background: #ffffff22; }
+#loading .bar i { display: block; height: 100%; background: var(--hot); transform-origin: left; transform: scaleX(0); }
+#loading p { margin: 0; min-height: 1.2em; font-size: 14px; opacity: .75; max-width: 60ch; text-align: center; }
+#loading.done { opacity: 0; pointer-events: none; }
+
+.bug { position: absolute; left: 32px; top: 28px; display: flex; align-items: stretch; height: 36px; font-size: 19px; }
+.bug > * { display: flex; align-items: center; padding: 0 14px; background: #10222aeb; }
+.bug b { background: var(--hot); font: italic 900 16px "Arial Black", Arial, sans-serif; }
+.bug .time { min-width: 104px; opacity: .8; } .bug .time.live { opacity: 1; font-weight: 700; }
+.bug .laps { font-size: 14px; } .bug .laps:empty { display: none; }
+.gauge { position: absolute; right: 36px; bottom: 30px; width: 190px; text-shadow: 0 1px 6px #0009; }
+.gauge .row { display: flex; align-items: baseline; justify-content: flex-end; gap: 8px; }
+.gauge .kmh { font-size: 62px; font-weight: 700; line-height: 1; min-width: 2.1ch; text-align: right; }
+.gauge .gear { font-size: 26px; font-weight: 700; color: #ffb27a; margin-right: auto; }
+.gauge small { font-size: 14px; }
+.revs { height: 5px; margin-top: 8px; background: #0006; overflow: hidden; }
+.revs i { display: block; height: 100%; background: var(--ink); transform-origin: left; } .revs i.red { background: #ff4a22; }
+.mode { position: absolute; left: 32px; bottom: 34px; font-size: 15px; font-weight: 700; text-shadow: 0 1px 5px #000a; }
+.hint { position: absolute; left: 0; right: 0; bottom: 34px; text-align: center; font-size: 14px; text-shadow: 0 1px 5px #000a; transition: opacity .8s; }
+.hint.gone { opacity: 0; }
+kbd { font: 700 12px Arial, sans-serif; padding: 3px 6px; margin-left: 12px; border: 1px solid #fff9; border-radius: 3px; background: #0007; }
+.note { position: absolute; left: 50%; top: 32px; transform: translateX(-50%); padding: 8px 16px; background: #10222aeb; font-size: 16px; opacity: 0; transition: opacity .2s; }
+.note.on { opacity: 1; }
+.stats { position: absolute; right: 28px; top: 28px; margin: 0; padding: 12px 14px; background: #000b; font: 14px/1.5 Consolas, Menlo, monospace; }
+
+.tuning { position: absolute; right: 0; top: 0; bottom: 0; width: 380px; max-width: 100vw; overflow-y: auto; padding: 18px 18px 40px; background: #0d1a20f2; font-size: 14px; }
+.tuning[hidden], .pause[hidden], .stats[hidden] { display: none; }
+.tuning header { position: sticky; top: -18px; display: flex; flex-wrap: wrap; gap: 8px; padding: 12px 0; background: #0d1a20; }
+.tuning h2 { flex: 1 0 100%; margin: 0; font-size: 20px; } .tuning h3 { margin: 18px 0 6px; font-size: 14px; color: #ffb27a; }
+.tuning label { display: grid; grid-template-columns: 1fr 96px 74px; gap: 8px; align-items: center; padding: 3px 0; }
+.tuning output { text-align: right; white-space: nowrap; } .tuning .changed { color: #ffd08a; } .tuning input { width: 100%; accent-color: var(--hot); }
+.pause { position: absolute; inset: 0; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 10px; background: #081014c4; }
+.pause h1 { margin: 0 0 14px; font: italic 900 48px "Arial Black", Arial, sans-serif; }
+#ui button { font: 700 15px Arial, sans-serif; color: var(--ink); background: #1d3640; border: 0; padding: 9px 12px; cursor: pointer; }
+.pause button { width: 300px; padding: 13px !important; } #ui button:hover { background: #2a4c59; } #ui button:focus-visible, summary:focus-visible { outline: 3px solid var(--hot); outline-offset: 2px; }
+.pause details { max-width: 560px; font-size: 14px; text-align: center; margin-top: 10px; } .pause summary { cursor: pointer; } .pause a { color: #ffcf9d; }
