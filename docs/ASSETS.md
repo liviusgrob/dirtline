@@ -34,6 +34,19 @@ Mitzieher bei fast untergegangener Sonne. Auto scharf, Hintergrund zu orangen St
 
 **Umsetzung:** Nur für Wiederholungen und Zielbilder. Bewegungsunschärfe und dezenter Linsenreflex, kein Dauerzustand.
 
+## Im Spiel verwendet (Stand 28.12.2026)
+
+Die vier Sketchfab-Dateien stammen von Livius, geprüft und umgebaut von `tools/build-cars.mjs` und `tools/build-trees.mjs`. Alle vier sind brauchbar. Von den Autos kommt keine einzige Originaltextur ins Spiel, weil darauf Marken und Sponsoren stehen.
+
+| Datei | Original | Im Spiel | Geändert |
+|---|---|---|---|
+| `car-delta/scene.gltf`, [FREE Lancia Delta HF Integrale evo 2](https://sketchfab.com/3d-models/free-lancia-delta-hf-integrale-evo-2-85614131e0dc4613a948472aaa935fc7), TARANTULA, CC BY 4.0 | 149'561 Dreiecke, 36 Texturen, 3,93 m lang | 63'800 / 12'900 / 2'300 Dreiecke mit Rädern, 0,7 MB | Schriftzüge, Embleme, Sponsoren, Kennzeichen, Würfel am Spiegel und Lenkrad entfernt. Hintere Felgen getrennt. |
+| `car-e30.glb`, [[FREE] BMW M3 E30](https://sketchfab.com/3d-models/free-bmw-m3-e30-ac3c7013434e403e8faff87948caf422), Martin Trafas, CC BY 4.0 | 117'261 Dreiecke, 18 Texturen, 4,36 m lang | 60'800 / 12'700 / 2'200 Dreiecke mit Rädern, 0,5 MB | Embleme und Lenkrad entfernt. Vorderräder standen 28,7° eingeschlagen und sind jetzt gerade. |
+| `trees-pine/scene.gltf`, [Pine trees pack](https://sketchfab.com/3d-models/pine-trees-pack-lowpoly-game-ready-lods-e1e9c07b8e2e445c943fec660beefba2), LOLIPOP, CC BY 4.0 | 15 Kiefern mit LODs | 6 Kiefern mit drei Stufen | Bodenplatte und Checker-Textur weggelassen, eigene Bilder für die Ferne. |
+| `trees-birch/scene.gltf`, [Five Birch trees pack](https://sketchfab.com/3d-models/five-birch-trees-pack-lowpoly-lods-08fe5117138e4fdaa7ca440ef1201e07), LOLIPOP, CC BY 4.0 | 5 Birken mit LODs | 2 Birken mit drei Stufen | Bilder für die Ferne hatte das Paket nicht, sie sind neu gerechnet. |
+
+Nicht verwendet: `concept_renault_5_turbo.glb`. Räder und Karosserie sind ein einziges Netz. Er kommt höchstens als Dekoration ins Fahrerlager, sobald es eines gibt.
+
 ## Autos
 
 | | Vorschau | Name | Lizenz | Dreiecke | Texturen | Einsatz | Bemerkung |

@@ -94,7 +94,7 @@ export class Driver {
     const pull = v * v * bend + v * 3.2 * clamp(wrapAngle(wish - course), -0.5, 0.5);
     const share = clamp(pull / (mu * gravity), -0.97, 0.97);
     const bite = Math.sign(share) * Math.tan((slipAnglePeak * Math.PI) / 180) * inverseTyre(Math.abs(share));
-    const reach = car.spec.frontZ - car.tuning.comForward;
+    const reach = car.spec.frontZ - car.massZ;
     const wheel = v > 2.5
       ? slide + (reach * yaw) / v + bite + (v * bend - yaw) * 0.05
       : Math.atan((car.spec.frontZ - car.spec.rearZ) * bend) + wrapAngle(wish - course);

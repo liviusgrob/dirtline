@@ -96,7 +96,6 @@ function clean(s, keep) {
   for (let i = 0; i < w * h; i++) if (!seen[i] || !keep(parts[seen[i] - 1], biggest)) data[i * 4 + 3] = 0;
   return s;
 }
-const onlyBiggest = (p, biggest) => p.size === biggest;
 const notCutOff = (p) => !p.top;
 const image = (s) => sharp(s.data, { raw: { width: s.width, height: s.height, channels: 4 } });
 
@@ -114,60 +113,7 @@ function bleed(img) {
   return img;
 }
 
-function mulberry(a) {
-  return () => { a = (a + 0x6d2b79f5) | 0; let t = Math.imul(a ^ (a >>> 15), 1 | a); t = (t + Math.imul(t ^ (t >>> 7), 61 | t)) ^ t; return ((t ^ (t >>> 14)) >>> 0) / 4294967296; };
-}
-
-/** One conifer branch: twigs along a stem, short towards the tip. */
-async function branch(twigs, { width, height, seed, rows, angle, size, stem }) {
-  const rnd = mulberry(seed);
-  const layers = [];
-  const stemSvg = `<svg width="${width}" height="${height}"><path d="M ${width / 2 - 5} ${height} L ${width / 2 - 1} ${height * 0.12} L ${width / 2 + 1} ${height * 0.12} L ${width / 2 + 5} ${height} Z" fill="${stem}"/></svg>`;
-  layers.push({ input: Buffer.from(stemSvg), left: 0, top: 0 });
-  const put = async (twig, deg, y, h) => {
-    const w = Math.round((h * twig.width) / twig.height);
-    const flip = rnd() < 0.5;
-    let t = image(twig).resize(w, Math.round(h));
-    if (flip) t = t.flop();
-    // Rotate around the foot of the twig: pad so that the foot is the centre.
-    const H = Math.round(h);
-    const side = Math.max(w, 2);
-    const padded = await sharp(await t.png().toBuffer()).extend({ top: Math.max(0, side - H), bottom: Math.max(H, side), left: Math.max(0, H - (side >> 1)), right: Math.max(0, H - (side >> 1)), background: { r: 0, g: 0, b: 0, alpha: 0 } }).png().toBuffer();
-    const rot = await sharp(padded).rotate(deg, { background: { r: 0, g: 0, b: 0, alpha: 0 } }).png().toBuffer({ resolveWithObject: true });
-    // Crop what leaves the canvas, sharp refuses larger layers.
-    let left = Math.round(width / 2 - rot.info.width / 2);
-    let top = Math.round(y - rot.info.height / 2);
-    const cx = Math.max(0, -left), cy = Math.max(0, -top);
-    const cw = Math.min(rot.info.width - cx, width - Math.max(0, left));
-    const ch = Math.min(rot.info.height - cy, height - Math.max(0, top));
-    if (cw <= 0 || ch <= 0) return;
-    layers.push({ input: await sharp(rot.data).extract({ left: cx, top: cy, width: cw, height: ch }).png().toBuffer(), left: Math.max(0, left), top: Math.max(0, top) });
-  };
-  for (let i = 0; i < rows; i++) {
-    const u = i / rows;
-    const y = height * (0.9 - 0.72 * u);
-    const h = height * size * (1 - 0.55 * u) * (0.85 + 0.3 * rnd());
-    for (const s of [-1, 1]) await put(twigs[Math.floor(rnd() * twigs.length)], s * (angle * (1 - 0.35 * u) + (rnd() - 0.5) * 16), y + (rnd() - 0.5) * 20, h);
-  }
-  await put(twigs[0], 0, height * 0.24, height * 0.22);
-  return raw(sharp({ create: { width, height, channels: 4, background: { r: 0, g: 0, b: 0, alpha: 0 } } }).composite(layers), 4);
-}
-
 async function plants() {
-  const fir = `${RAW}trees/fir_tree_01_twig`;
-  const pine = `${RAW}trees/pine_tree_01_twig`;
-  const S = 3.2; // Rectangles were measured in a 640 px preview of the 2K map.
-  const firTwigs = await Promise.all([[418, 25, 602, 238], [197, 258, 404, 498], [412, 290, 612, 532], [120, 28, 275, 202]].map((r) => sprite(`${fir}_diff.jpg`, `${fir}_alpha.png`, S, r, [1.25, 1.2, 1.05]).then((t) => clean(t, onlyBiggest))));
-  const pineTwigs = await Promise.all([[22, 22, 142, 282]].map((r) => sprite(`${pine}_diff.jpg`, `${pine}_alpha.png`, S, r, [1.15, 1.2, 1.0]).then((t) => clean(t, onlyBiggest))));
-  const W = 512, H = 1024;
-  const cards = [];
-  for (let i = 0; i < 2; i++) cards.push(await branch(firTwigs, { width: W, height: H, seed: 5 + i, rows: 9, angle: 58, size: 0.34, stem: '#3a2c20' }));
-  for (let i = 0; i < 2; i++) cards.push(await branch(pineTwigs, { width: W, height: H, seed: 25 + i, rows: 9, angle: 52, size: 0.3, stem: '#5a4030' }));
-  const layers = await Promise.all(cards.map(async (c, i) => ({ input: await image(c).png().toBuffer(), left: i * W, top: 0 })));
-  const trees = bleed(await raw(sharp({ create: { width: W * 4, height: H, channels: 4, background: { r: 0, g: 0, b: 0, alpha: 0 } } }).composite(layers), 4));
-  await sharp(trees.data, { raw: { width: trees.width, height: trees.height, channels: 4 } }).png().toFile(`${ROOT}.cache/tree-cards.png`);
-  await ktx('plants/tree_cards', trees, { color: true, quality: 220 });
-
   // Grass tufts: green in the upper row, the dry colour variant below.
   const cut = [[196, 760, 498, 897], [595, 772, 802, 877], [25, 890, 206, 1001], [244, 905, 512, 1007], [588, 880, 812, 1018]];
   const gw = 2048, gh = 1024;
@@ -184,9 +130,11 @@ async function plants() {
   const grass = bleed(await raw(sharp({ create: { width: gw, height: gh, channels: 4, background: { r: 0, g: 0, b: 0, alpha: 0 } } }).composite(tufts), 4));
   await sharp(grass.data, { raw: { width: gw, height: gh, channels: 4 } }).png().toFile(`${ROOT}.cache/grass-cards.png`);
   await ktx('plants/grass_cards', grass, { color: true, quality: 220 });
+}
 
-  const bark = await raw(sharp(`${RAW}trees/fir_tree_01_bark_diff.jpg`).resize(512, 512).ensureAlpha(), 4);
-  await ktx('plants/bark', bark, { color: true, quality: 160 });
+/** Layers written by tools/build-trees.mjs. */
+async function tree(i) {
+  await ktx(`plants/tree_${i}`, await raw(sharp(`${ROOT}.cache/trees/layer_${i}.png`).ensureAlpha(), 4), { color: true, quality: 215 });
 }
 
 // ---- Sky: 8K HDR cut to the visible part, plus a small map for reflections.
@@ -276,15 +224,16 @@ function rle(px, w, h) {
 }
 
 const GROUND = ['gravelly_sand', 'dry_ground_rocks', 'brown_mud_dry', 'grass_path_2', 'withered_grass', 'sparse_grass', 'asphalt_track'];
-const jobs = [...GROUND.map((g) => `ground:${g}`), 'plants', 'sky'];
+const all = [...GROUND.map((g) => `ground:${g}`), 'plants', 'sky', ...[0, 1, 2, 3, 4, 5].map((i) => `tree:${i}`)];
 const job = process.argv[2];
-if (job) {
+if (job && job !== 'trees') {
   const [name, arg] = job.split(':');
-  await { ground, plants, sky }[name](arg);
+  await { ground, plants, sky, tree }[name](arg);
   process.exit(0);
 }
 // Encoding is single threaded, so every job gets its own process.
-const queue = [...jobs];
+// `trees` stands for its six layers.
+const queue = job === 'trees' ? all.filter((j) => j.startsWith('tree:')) : all;
 await Promise.all([0, 1, 2, 3].map(async () => {
   for (let j = queue.shift(); j; j = queue.shift()) await new Promise((ok, bad) => fork(new URL(import.meta.url).pathname, [j]).on('exit', (c) => (c ? bad(new Error(`${j} failed`)) : ok())));
 }));

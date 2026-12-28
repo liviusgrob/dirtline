@@ -1,6 +1,7 @@
 // What stands on the screen during a race: timing tower, laps, lights, speed,
 // the result, and the start menu over a race that is already running.
 
+import { CARS, CAR_IDS, type CarId } from '../cars/index.ts';
 import type { Difficulty } from '../sim/racers.ts';
 import type { Race } from '../sim/race.ts';
 import { clock, el } from './hud.ts';
@@ -109,24 +110,28 @@ const LEVELS: Difficulty[] = ['easy', 'medium', 'hard'];
 export class StartMenu {
   readonly panel = el('div', 'start');
   private readonly level = el('button', 'quiet');
+  private readonly model = el('button', 'quiet');
   private readonly first: HTMLButtonElement;
   difficulty: Difficulty;
+  car: CarId;
 
-  constructor(parent: HTMLElement, laps: number, difficulty: Difficulty, race: (d: Difficulty) => void, watch: () => void, changed: (d: Difficulty) => void) {
+  constructor(parent: HTMLElement, laps: number, difficulty: Difficulty, race: (d: Difficulty) => void, watch: () => void, changed: (d: Difficulty) => void, car: CarId, chosen: (c: CarId) => void) {
     this.difficulty = difficulty;
+    this.car = car;
     this.first = el('button', 'main', 'Race');
     this.first.onclick = () => race(this.difficulty);
     const look = el('button', '', 'Watch');
     look.onclick = watch;
     this.level.onclick = () => { this.difficulty = LEVELS[(LEVELS.indexOf(this.difficulty) + 1) % 3]!; changed(this.difficulty); this.label(); };
+    this.model.onclick = () => { this.car = CAR_IDS[(CAR_IDS.indexOf(this.car) + 1) % CAR_IDS.length]!; chosen(this.car); this.label(); };
     const row = el('div', 'choices');
-    row.append(this.first, look, this.level);
+    row.append(this.first, look, this.model, this.level);
     this.panel.append(el('h1', '', 'DIRTLINE'), el('p', '', `Rallycross at Lindenhof, eight drivers, ${laps} laps, one joker lap`), row);
     this.label();
     parent.append(this.panel);
   }
 
-  private label(): void { this.level.textContent = `Opponents: ${this.difficulty}`; }
+  private label(): void { this.level.textContent = `Opponents: ${this.difficulty}`; this.model.textContent = `Car: ${CARS[this.car].name}`; }
 
   toggle(on: boolean): void {
     this.panel.hidden = !on;

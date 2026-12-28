@@ -8,6 +8,7 @@ import { circuitItems, obstaclesFrom } from './sim/layout.ts';
 import { lerp } from './sim/math.ts';
 import { RACERS, type Difficulty } from './sim/racers.ts';
 import { Race } from './sim/race.ts';
+import { isCar, type CarId } from './cars/index.ts';
 import { DT, initPhysics } from './sim/sim.ts';
 import { RALLYCROSS, Track } from './sim/track.ts';
 import { applyTuning, defaultTuning } from './sim/tuning.ts';
@@ -19,7 +20,6 @@ import { Fleet } from './render/fleet.ts';
 import { StartGate } from './render/gate.ts';
 import { Ground, noiseTexture } from './render/ground.ts';
 import { Lighting } from './render/lighting.ts';
-import { LIVERIES } from './render/livery.ts';
 import { sunDirection } from './render/look.ts';
 import { Plants, treeSpots, wind } from './render/plants.ts';
 import { Post } from './render/post.ts';
@@ -36,16 +36,20 @@ export type Quality = (typeof QUALITIES)[number];
 interface Level {
   pixelRatio: number; shadow: number; cascades: number; ao: boolean; aoHalf: boolean; aoSamples: number; blur: number; bloom: boolean; smaa: SMAAPreset;
   grass: number; stones: number; dust: number; anisotropy: number;
+  /** Largest side of the ground and tree textures in pixels. The files have 2048 and 1024. */
+  texture: number;
+  /** Number of bushes, 1 = all. */
+  bushes: number;
   /** Stretches the distances at which things get coarser. */
   detail: number;
 }
 
-const MEDIUM: Level = { pixelRatio: 1, shadow: 1536, cascades: 3, ao: true, aoHalf: true, aoSamples: 9, blur: 7, bloom: true, smaa: SMAAPreset.LOW, grass: 0.65, stones: 0.6, dust: 700, anisotropy: 4, detail: 1 };
+const MEDIUM: Level = { pixelRatio: 1, shadow: 1536, cascades: 3, ao: true, aoHalf: true, aoSamples: 9, blur: 7, bloom: true, smaa: SMAAPreset.LOW, texture: 2048, grass: 0.65, bushes: 0.65, stones: 0.6, dust: 700, anisotropy: 4, detail: 1 };
 const LEVELS: Record<Quality, Level> = {
   auto: MEDIUM,
-  high: { pixelRatio: 1, shadow: 2048, cascades: 3, ao: true, aoHalf: false, aoSamples: 12, blur: 10, bloom: true, smaa: SMAAPreset.MEDIUM, grass: 1, stones: 1, dust: 1100, anisotropy: 8, detail: 1.7 },
+  high: { pixelRatio: 1, shadow: 2048, cascades: 3, ao: true, aoHalf: false, aoSamples: 12, blur: 10, bloom: true, smaa: SMAAPreset.MEDIUM, texture: 2048, grass: 1, bushes: 1, stones: 1, dust: 1100, anisotropy: 8, detail: 1.7 },
   medium: MEDIUM,
-  low: { pixelRatio: 0.75, shadow: 1024, cascades: 2, ao: false, aoHalf: true, aoSamples: 6, blur: 0, bloom: true, smaa: SMAAPreset.LOW, grass: 0.35, stones: 0.3, dust: 380, anisotropy: 2, detail: 0.7 },
+  low: { pixelRatio: 0.75, shadow: 1024, cascades: 2, ao: false, aoHalf: true, aoSamples: 6, blur: 0, bloom: true, smaa: SMAAPreset.LOW, texture: 1024, grass: 0.35, bushes: 0.35, stones: 0.3, dust: 380, anisotropy: 2, detail: 0.7 },
 };
 
 export interface Options {
@@ -126,7 +130,7 @@ export async function start(canvas: HTMLCanvasElement, ui: HTMLElement, options:
   renderer.setPixelRatio(options.shot ? window.devicePixelRatio : ratio());
   renderer.setSize(...size(), false);
 
-  const [assets] = await Promise.all([loadAssets(renderer, (p) => progress(p * 0.7, 'Loading the stage'), level.anisotropy), initPhysics()]);
+  const [assets] = await Promise.all([loadAssets(renderer, (p) => progress(p * 0.7, 'Loading the stage'), level.anisotropy, level.texture), initPhysics()]);
   progress(0.75, 'Building the stage');
   await new Promise((r) => setTimeout(r, 20));
 
@@ -141,7 +145,7 @@ export async function start(canvas: HTMLCanvasElement, ui: HTMLElement, options:
   } else assists.steering = assists.stability = true;
   /** Counts up with every race, so no two in a row are the same. */
   let seed = options.shot || options.bench ? options.seed : options.seed + (Number(store.get('races') ?? 0) || 0);
-  const makeRace = (player: number | null, difficulty: Difficulty): Race => new Race({ track, seed, player, difficulty, tuning, obstacles, assists: player === null ? { steering: true, stability: true } : assists });
+  const makeRace = (player: number | null, difficulty: Difficulty, car?: CarId): Race => new Race({ track, seed, player, car, difficulty, tuning, obstacles, assists: player === null ? { steering: true, stability: true } : assists });
   let race = makeRace(null, 'hard');
   const count = RACERS.length;
 
@@ -152,9 +156,9 @@ export async function start(canvas: HTMLCanvasElement, ui: HTMLElement, options:
   const ground = new Ground(track, lighting, assets.groundA, assets.groundB, noise);
   scene.add(ground.group);
   const fields = new Fields(level.detail);
-  scene.add(new Plants(track, lighting, fields, trees, assets, assets, { grass: level.grass }).group);
+  scene.add(new Plants(track, lighting, fields, trees, assets, assets, { grass: level.grass, bushes: level.bushes }).group);
   scene.add(new Props(track, lighting, fields, items, assets, level.stones).group);
-  const fleet = new Fleet(assets.car, race.sim.car.spec, LIVERIES, lighting, noise, count, renderer);
+  const fleet = new Fleet(assets.cars, race.sim.cars.map((c) => c.spec), lighting, noise, renderer);
   scene.add(fleet.group);
   const wheelWidth = race.sim.car.spec.wheelWidth;
   /** The car the cameras belong to. */
@@ -201,7 +205,7 @@ export async function start(canvas: HTMLCanvasElement, ui: HTMLElement, options:
   const debug = {
     /** True once the cars are free to move. */
     started: false,
-    get race() { return race; }, get sim() { return race.sim; }, get hero() { return hero; }, camera, rig, scene, effects, renderer, fleet, post, sheets: LIVERIES,
+    get race() { return race; }, get sim() { return race.sim; }, get hero() { return hero; }, camera, rig, scene, effects, renderer, fleet, post,
     draw: () => draw(race.sim.cars.map((c) => c.state), 0, 0.5),
     /** Photo mode: lets time pass without drawing. */
     run: (_seconds: number): void => {},
@@ -284,7 +288,7 @@ export async function start(canvas: HTMLCanvasElement, ui: HTMLElement, options:
   const shown = race.sim.cars.map((c) => copyState(c.state));
   let owed = 0;
   let last = performance.now();
-  const hud = new RaceHud(ui, LIVERIES.map((l) => (l.base === '#26282b' ? l.second : l.base)));
+  const hud = new RaceHud(ui, race.sim.cars.map((c, i) => c.spec.liveries[i % c.spec.liveries.length]!).map((l) => (l.base === '#26282b' ? l.second : l.base)));
   hud.root.hidden = options.bench;
   const recorder = new Recorder();
   let best: GhostLap | null = null;
@@ -320,7 +324,8 @@ export async function start(canvas: HTMLCanvasElement, ui: HTMLElement, options:
     store.set('races', String(seed - options.seed));
     const old = race;
     me = player;
-    race = makeRace(player, difficulty);
+    race = makeRace(player, difficulty, start.car);
+    race.sim.cars.forEach((c, i) => fleet.change(i, c.spec));
     race.autopilot = auto;
     old.sim.world.free();
     done = false;
@@ -344,7 +349,7 @@ export async function start(canvas: HTMLCanvasElement, ui: HTMLElement, options:
   const toMenu = (): void => { auto = false; begin(null, 'hard'); choosing = true; start.toggle(true); input.menu = true; };
   const again = (): void => begin(me, start.difficulty);
   const result = new ResultPanel(ui);
-  const start = new StartMenu(ui, race.laps, (store.get('level') as Difficulty | null) ?? 'medium', (d) => { begin(0, d); hud.say('W A S D or arrows, Space handbrake, C camera, R reset', 6); }, () => { begin(null, 'hard'); hud.say('C changes the camera, arrow up and down the driver', 5); }, (d) => store.set('level', d));
+  const start = new StartMenu(ui, race.laps, (store.get('level') as Difficulty | null) ?? 'medium', (d) => { begin(0, d); hud.say('W A S D or arrows, Space handbrake, C camera, R reset', 6); }, () => { begin(null, 'hard'); hud.say('C changes the camera, arrow up and down the driver', 5); }, (d) => store.set('level', d), isCar(store.get('car')) ? store.get('car') as CarId : 'delta', (c) => store.set('car', c));
   start.toggle(choosing);
   const setPause = (on: boolean): void => { paused = on; menu.toggle(on); input.menu = on || choosing || done; if (!on) { last = performance.now(); stats.restart(); } };
   const menu = new PauseMenu(ui, [

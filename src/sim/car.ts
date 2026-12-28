@@ -3,7 +3,7 @@
 // and nothing else.
 
 import type RAPIER from '@dimforge/rapier3d-compat';
-import type { CarSpec } from './cars.ts';
+import type { CarSpec } from '../cars/index.ts';
 import { add, clamp, cross, dot, length, lerp, normalize, rotate, scale, smoothstep, sub, v3, type Q4, type V3 } from './math.ts';
 import type { SurfaceId, Track } from './track.ts';
 import type { Tuning } from './tuning.ts';
@@ -137,6 +137,9 @@ export class Car {
     this.applySetup();
   }
 
+  /** Centre of mass along the car. */
+  get massZ(): number { return this.spec.massZ + this.tuning.comForward; }
+
   place(position: V3, rotation: Q4, speed = 0): void {
     this.body.setTranslation(position, true);
     this.body.setRotation(rotation, true);
@@ -159,7 +162,7 @@ export class Car {
     const wid = s.boxHalf[0] * 2;
     const k = m / 12;
     this.body.setAdditionalMassProperties(
-      m, v3(0, t.comHeight, t.comForward),
+      m, v3(0, t.comHeight, this.massZ),
       v3(k * (len * len + 1.1) * 0.95, k * (len * len + wid * wid) * 0.95 * t.yawInertia, k * (wid * wid + 1.1) * 1.05),
       { x: 0, y: 0, z: 0, w: 1 }, true,
     );

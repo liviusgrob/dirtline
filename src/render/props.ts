@@ -72,6 +72,7 @@ export class Props {
     this.tyres(lighting, fields, items, models.tyre);
     this.barriers(lighting, fields, items, models.barrier);
     this.boards(lighting, items);
+    this.jokerSign(lighting, items);
     this.gantries(track, lighting, items);
     this.tape(lighting, items);
     this.rocks(track, lighting, fields, models.rocks);
@@ -140,6 +141,45 @@ export class Props {
       parts.push(board.applyMatrix4(new Matrix4().compose(new Vector3(it.x, it.y, it.z), yawOf(it.yaw).multiply(new Quaternion().setFromEuler(new Euler(-0.07, 0, Math.sin(it.n * 7) * 0.012))), new Vector3(1, 1, 1))));
     }
     this.solid(new Mesh(mergeGeometries(parts)!, lighting.setup(new MeshStandardMaterial({ map: boardsTexture(), vertexColors: true, roughness: 0.68 }), dusty(false))));
+  }
+
+  /** Tells the drivers which way the longer lane goes. `n` = 1: it leaves to the left. */
+  private jokerSign(lighting: Lighting, items: Item[]): void {
+    const it = items.find((o) => o.type === 'joker');
+    if (!it) return;
+    const c = document.createElement('canvas');
+    c.width = 1024;
+    c.height = 400; // the lowest strip stays white, for the wood
+    const g = c.getContext('2d')!;
+    g.fillStyle = '#fff';
+    g.fillRect(0, 384, 1024, 16);
+    const half = (x: number, back: string, ink: string, text: string, left: boolean): void => {
+      g.fillStyle = back;
+      g.fillRect(x, 0, 512, 384);
+      g.fillStyle = ink;
+      g.textAlign = 'center';
+      g.textBaseline = 'middle';
+      g.font = 'italic 900 128px "Arial Black", Arial, sans-serif';
+      g.fillText(text, x + 256, 108, 470);
+      const u = left ? -1 : 1;
+      g.beginPath();
+      for (const [px, py] of [[-150, -26], [40, -26], [40, -78], [160, 0], [40, 78], [40, 26], [-150, 26]] as const) g.lineTo(x + 256 + u * px, 272 + py);
+      g.fill();
+    };
+    const first = it.n > 0;
+    half(first ? 0 : 512, '#f2b705', '#14181b', 'JOKER', first);
+    half(first ? 512 : 0, '#14303a', '#f3efe6', 'LAP', !first);
+    const map = new CanvasTexture(c);
+    map.colorSpace = SRGBColorSpace;
+    map.anisotropy = 4;
+    const at = (o: BufferGeometry): BufferGeometry => o.applyMatrix4(new Matrix4().compose(new Vector3(it.x, it.y, it.z), yawOf(it.yaw), new Vector3(1, 1, 1)));
+    const board = mergeGeometries([
+      tint(new PlaneGeometry(2.6, 0.975).translate(0, 1.6, 0.031), new Color(1, 1, 1), [0, 0.042, 1, 1]),
+      tint(new BoxGeometry(2.6, 0.975, 0.06).translate(0, 1.6, 0), new Color(0x9a948a), [0.5, 0.01, 0.51, 0.02]),
+      ...[-1.1, 1.1].map((x) => tint(new BoxGeometry(0.08, 2.1, 0.08).translate(x, 1.0, -0.07), new Color(0x6d5a44), [0.5, 0.01, 0.51, 0.02])),
+    ])!;
+    low(board);
+    this.solid(new Mesh(at(board), lighting.setup(new MeshStandardMaterial({ map, vertexColors: true, roughness: 0.6 }), dusty(false))));
   }
 
   private solid(mesh: Mesh): void {

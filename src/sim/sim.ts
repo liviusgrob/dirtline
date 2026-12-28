@@ -2,7 +2,7 @@
 // interpolates between the last two snapshots, the terminal just steps.
 
 import RAPIER from '@dimforge/rapier3d-compat';
-import { CARS } from './cars.ts';
+import { CARS, type CarId } from '../cars/index.ts';
 import { Car, NEUTRAL, type Assists, type CarInput, type CarState } from './car.ts';
 import { Driver, following, NO_ORDERS } from './driver.ts';
 import { dot, rotate, smoothstep, sub, v3, yawQuat } from './math.ts';
@@ -39,6 +39,8 @@ export interface SimOptions {
   obstacles?: Obstacle[];
   /** Cars on the track. The first one belongs to the player. */
   cars?: number;
+  /** Model of each car. */
+  models?: CarId[];
 }
 
 /** Size of the physics ground mesh cells in metres. */
@@ -109,7 +111,7 @@ export class Sim {
     for (const o of opts.obstacles ?? []) this.buildObstacle(o);
     const count = opts.cars ?? 1;
     for (let i = 0; i < count; i++) {
-      this.cars.push(new Car(RAPIER, this.world, this.track, CARS.concept!, this.tuning, i === 0 ? this.assists : { steering: true, stability: true }));
+      this.cars.push(new Car(RAPIER, this.world, this.track, CARS[opts.models?.[i] ?? 'delta'], this.tuning, i === 0 ? this.assists : { steering: true, stability: true }));
       // In a field everyone keeps a little to one side and does not brake at the same spot.
       this.drivers.push(new Driver(this.track, this.tuning, count > 1 ? 0.92 - 0.01 * i : 0.92));
       this.byCollider.set(this.cars[i]!.collider.handle, this.cars[i]!);

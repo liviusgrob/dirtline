@@ -4,7 +4,7 @@
 import type { Obstacle } from './sim.ts';
 import { bendsOf, type Track } from './track.ts';
 
-export type ItemType = 'tyres' | 'barrier' | 'board' | 'gantry' | 'post';
+export type ItemType = 'tyres' | 'barrier' | 'board' | 'gantry' | 'post' | 'joker';
 
 export interface Item {
   type: ItemType;
@@ -82,6 +82,9 @@ export function circuitItems(track: Track): Item[] {
       if (last && last.type === 'tyres' && Math.hypot(last.x - p.x, last.z - p.z) < 0.8) continue;
       items.push({ type: 'tyres', x: p.x, z: p.z, y: track.height(p.x, p.z), yaw: p.heading, n: n++ });
     }
+    // The sign above its tip. The tyres stand all around, so it needs no body of its own.
+    const tip = items.find((it) => it.type === 'tyres' && Math.abs(track.locate(it.x, it.z).s - joker.from - joker.leave - 4) < 1);
+    if (tip) items.push({ ...tip, type: 'joker', yaw: tip.yaw + Math.PI, n: side });
     for (let s = joker.from + 20; s < joker.to - 4;) {
       const d = track.sample(track.jokerOffset, s) + side * (joker.halfWidth + 6.5);
       const p = track.position(s, d);
@@ -109,7 +112,7 @@ export const GANTRY_HALF = 7.6;
 /** The gantry over the circuit is wider. */
 export const gantryHalf = (track: Track): number => (track.closed ? 9.4 : GANTRY_HALF);
 
-export function obstaclesFrom(items: Item[], trees: { x: number; z: number; scale: number; edge: number }[], track: Track): Obstacle[] {
+export function obstaclesFrom(items: Item[], trees: { x: number; z: number; trunk: number; edge: number }[], track: Track): Obstacle[] {
   const out: Obstacle[] = [];
   const box = (it: Item, hx: number, hy: number, hz: number): void => { out.push({ kind: 'box', x: it.x, y: it.y + hy - 0.05, z: it.z, yaw: it.yaw, size: [hx, hy, hz] }); };
   for (const it of items) {
@@ -120,6 +123,6 @@ export function obstaclesFrom(items: Item[], trees: { x: number; z: number; scal
       for (const s of [-1, 1]) out.push({ kind: 'box', x: it.x + Math.cos(it.yaw) * s * gantryHalf(track), z: it.z - Math.sin(it.yaw) * s * gantryHalf(track), y: it.y + 2, yaw: it.yaw, size: [0.3, 2.4, 0.3] });
     }
   }
-  for (const t of trees) if (t.edge < 60) out.push({ kind: 'post', x: t.x, z: t.z, y: track.height(t.x, t.z) + 2, yaw: 0, size: [0.2 * t.scale + 0.05, 2.5, 0] });
+  for (const t of trees) if (t.edge < 60) out.push({ kind: 'post', x: t.x, z: t.z, y: track.height(t.x, t.z) + 2, yaw: 0, size: [t.trunk + 0.04, 2.5, 0] });
   return out;
 }

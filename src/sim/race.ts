@@ -1,6 +1,7 @@
 // One race: grid, lights, laps, joker rule, damage, retirements, result.
 // Runs without graphics and gives the same race for the same seed.
 
+import type { CarId } from '../cars/index.ts';
 import { NEUTRAL, undamaged, type CarInput } from './car.ts';
 import { Driver } from './driver.ts';
 import { clamp, smoothstep } from './math.ts';
@@ -63,6 +64,8 @@ export interface RaceOptions {
   laps?: number;
   /** Index of the car a person drives, or null. */
   player?: number | null;
+  /** Model of the player's car. */
+  car?: CarId;
   difficulty?: Difficulty;
   tuning?: Tuning;
   assists?: Assists;
@@ -109,7 +112,7 @@ export class Race {
     this.player = o.player ?? null;
     this.rng = makeRng(o.seed * 7919 + 17);
     const level = DIFFICULTY[o.difficulty ?? 'hard'];
-    this.sim = new Sim({ track: o.track, tuning: o.tuning, assists: o.assists, obstacles: o.obstacles, cars: RACERS.length });
+    this.sim = new Sim({ track: o.track, tuning: o.tuning, assists: o.assists, obstacles: o.obstacles, cars: RACERS.length, models: RACERS.map((r, i) => (i === this.player && o.car ? o.car : r.car)) });
     this.time = -(3.2 + this.rng() * 1.6);
     const grid = shuffled(RACERS.length, this.rng);
     RACERS.forEach((racer, i) => {

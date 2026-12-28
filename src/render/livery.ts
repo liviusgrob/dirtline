@@ -1,21 +1,7 @@
 // Invented paint schemes. No real brands: names and shapes are made up here.
 
+import type { CarSpec, Livery } from '../cars/index.ts';
 import { DataArrayTexture, LinearFilter, LinearMipmapLinearFilter, SRGBColorSpace } from 'three';
-
-export interface Livery { base: string; second: string; accent: string; number: number; pattern: Pattern; sponsors: [string, string, string] }
-
-type Pattern = 'sweep' | 'blocks' | 'split' | 'hoops';
-
-export const LIVERIES: Livery[] = [
-  { base: '#e9e6df', second: '#d9480f', accent: '#14303a', number: 7, pattern: 'sweep', sponsors: ['NORDHANG', 'Lindöl', 'KORVA'] },
-  { base: '#17406b', second: '#f2b705', accent: '#0c1a2b', number: 21, pattern: 'blocks', sponsors: ['BRISK', 'Lindöl', 'KORVA'] },
-  { base: '#a8161b', second: '#f3efe6', accent: '#1b1b1d', number: 3, pattern: 'split', sponsors: ['KORVA', 'waldtal.', 'NORDHANG'] },
-  { base: '#1f6b43', second: '#e9e6df', accent: '#0d2b1c', number: 44, pattern: 'hoops', sponsors: ['waldtal.', 'BRISK', 'KORVA'] },
-  { base: '#f0b400', second: '#17181a', accent: '#17181a', number: 12, pattern: 'sweep', sponsors: ['BRISK', 'KORVA', 'Lindöl'] },
-  { base: '#26282b', second: '#2fa7b8', accent: '#d8dcdd', number: 58, pattern: 'split', sponsors: ['NORDHANG', 'BRISK', 'waldtal.'] },
-  { base: '#e87722', second: '#17324a', accent: '#17324a', number: 9, pattern: 'hoops', sponsors: ['Lindöl', 'NORDHANG', 'BRISK'] },
-  { base: '#c9d4dc', second: '#7a1f4b', accent: '#3a1027', number: 33, pattern: 'blocks', sponsors: ['KORVA', 'Lindöl', 'NORDHANG'] },
-];
 
 /** Where the views lie in one layer of the array texture, in pixels. */
 const WIDE = 1280;
@@ -23,37 +9,51 @@ const SIDE = 362;
 const TOP = 612;
 export const LAYER = { width: WIDE, height: SIDE * 2 + TOP, side: SIDE, top: TOP };
 
-/** One layer per car: right side, left side, top view turned with the nose to the right. */
-export function liveryArray(liveries: Livery[], anisotropy: number): DataArrayTexture {
-  const { width, height } = LAYER;
-  const data = new Uint8Array(width * height * 4 * liveries.length);
-  const c = document.createElement('canvas');
-  c.width = width;
-  c.height = height;
-  const g = c.getContext('2d', { willReadFrequently: true })!;
-  g.imageSmoothingQuality = 'high';
-  liveries.forEach((l, i) => {
-    g.drawImage(sideView(l, false), 0, 0, WIDE, SIDE);
-    g.drawImage(sideView(l, true), 0, SIDE, WIDE, SIDE);
+/** Array texture with one layer per car: right side, left side, top view turned with the nose to the right. */
+export class Paints {
+  readonly texture: DataArrayTexture;
+  private uploaded = false;
+  private readonly data: Uint8Array;
+  private readonly g: CanvasRenderingContext2D;
+
+  constructor(count: number, anisotropy: number) {
+    const { width, height } = LAYER;
+    this.data = new Uint8Array(width * height * 4 * count);
+    const c = document.createElement('canvas');
+    c.width = width;
+    c.height = height;
+    this.g = c.getContext('2d', { willReadFrequently: true })!;
+    this.g.imageSmoothingQuality = 'high';
+    const t = (this.texture = new DataArrayTexture(this.data, width, height, count));
+    t.colorSpace = SRGBColorSpace;
+    t.generateMipmaps = true;
+    t.minFilter = LinearMipmapLinearFilter;
+    t.magFilter = LinearFilter;
+    t.anisotropy = anisotropy;
+    t.onUpdate = () => { this.uploaded = true; };
+  }
+
+  /** Paints car `i` the way its configuration says. */
+  draw(i: number, spec: CarSpec): void {
+    const { g, data, texture } = this;
+    const { width, height } = LAYER;
+    const l = spec.liveries[i % spec.liveries.length]!;
+    g.drawImage(sideView(l, false, spec.letters), 0, 0, WIDE, SIDE);
+    g.drawImage(sideView(l, true, spec.letters), 0, SIDE, WIDE, SIDE);
     g.save();
     g.translate(WIDE, SIDE * 2);
     g.rotate(Math.PI / 2);
     g.drawImage(topView(l), 0, 0, TOP, WIDE);
     g.restore();
     data.set(g.getImageData(0, 0, width, height).data, i * width * height * 4);
-  });
-  const t = new DataArrayTexture(data, width, height, liveries.length);
-  t.colorSpace = SRGBColorSpace;
-  t.generateMipmaps = true;
-  t.minFilter = LinearMipmapLinearFilter;
-  t.magFilter = LinearFilter;
-  t.anisotropy = anisotropy;
-  t.needsUpdate = true;
-  return t;
+    // The first upload takes all layers, later ones only what changed.
+    if (this.uploaded) texture.addLayerUpdate(i);
+    texture.needsUpdate = true;
+  }
 }
 
 /** Side view, 4.6 m × 1.3 m, front of the car on the right; `left` = front on the left. */
-function sideView(l: Livery, left: boolean): HTMLCanvasElement {
+function sideView(l: Livery, left: boolean, letters: CarSpec['letters']): HTMLCanvasElement {
   const w = 2048, h = 580;
   const c = document.createElement('canvas');
   c.width = w;
@@ -97,27 +97,27 @@ function sideView(l: Livery, left: boolean): HTMLCanvasElement {
   g.fillStyle = l.second;
   g.fillRect(0, h * 0.775, w, h * 0.025);
   g.restore();
-  const at = (x: number): number => (left ? w - x : x);
+  const [rear, door, front] = letters.map((x) => (left ? 1 - x : x) * w) as [number, number, number];
 
   // Door number on a plate.
   g.fillStyle = '#f6f4ee';
-  round(g, at(1055) - 125, 215, 250, 215, 22);
+  round(g, door - 125, 215, 250, 215, 22);
   g.fill();
   g.fillStyle = '#101214';
   g.font = 'italic 900 215px "Arial Black", Arial, sans-serif';
   g.textAlign = 'center';
   g.textBaseline = 'middle';
-  g.fillText(String(l.number), at(1055) - 7, 328);
+  g.fillText(String(l.number), door - 7, 328);
 
   g.fillStyle = l.pattern === 'sweep' && l.number === 7 ? l.accent : ink(l.base);
   g.font = '900 78px "Arial Black", Arial, sans-serif';
-  g.fillText(l.sponsors[0], at(1480), 265);
+  g.fillText(l.sponsors[0], front, 265);
   g.fillStyle = ink(l.second);
   g.font = 'italic 900 84px Georgia, serif';
-  g.fillText(l.sponsors[1], at(330), 300);
+  g.fillText(l.sponsors[1], rear, 300);
   g.font = '900 52px "Arial Black", Arial, sans-serif';
   g.fillStyle = ink(l.accent);
-  g.fillText(l.sponsors[2], at(1050), h * 0.9);
+  g.fillText(l.sponsors[2], door, h * 0.9);
   return c;
 }
 
@@ -143,7 +143,12 @@ function topView(l: Livery): HTMLCanvasElement {
   g.textAlign = 'center';
   g.textBaseline = 'middle';
   g.font = '900 84px "Arial Black", Arial, sans-serif';
-  g.fillText(l.sponsors[0], w * 0.5, h * 0.185);
+  // On the bonnet, to be read from the front.
+  g.save();
+  g.translate(w * 0.5, h * 0.185);
+  g.rotate(Math.PI);
+  g.fillText(l.sponsors[0], 0, 0);
+  g.restore();
   g.fillStyle = '#f6f4ee';
   round(g, w * 0.5 + 40, h * 0.5 - 110, 240, 220, 22);
   g.fill();

@@ -42,12 +42,6 @@ for (const [id, res] of MODELS) {
     if (f.dry_diff) await save(f.dry_diff[res].jpg.url, `models/${id}/dry_diff.jpg`);
   }));
 }
-for (const id of ['fir_tree_01', 'pine_tree_01']) {
-  jobs.push(api(id).then(async (f) => {
-    for (const m of ['twig_diff', 'twig_nor_gl', 'twig_arm', 'bark_diff', 'bark_nor_gl']) if (f[m]) await save(f[m]['2k'].jpg.url, `trees/${id}_${m}.jpg`);
-    if (f.twig_alpha) await save(f.twig_alpha['2k'].png.url, `trees/${id}_twig_alpha.png`);
-  }));
-}
 jobs.push(api('grass_medium_01').then(async (f) => {
   await save(f.Diffuse['2k'].jpg.url, 'grass/diff.jpg');
   await save(f.dry_diff['2k'].jpg.url, 'grass/dry.jpg');
