@@ -411,7 +411,7 @@ function rallyParts(spec: CarSpec, detail: number): Part[] {
   const shell: Finish = { color: 0xd9d4c8, rough: 0.3, kind: 'driver' };
   add('driver', new SphereGeometry(0.13, seg(24), seg(18)).scale(0.9, 1, 1.1), shell, [seatX, 1.055, z]);
   add('driver', new SphereGeometry(0.1, seg(16), seg(10)).scale(0.88, 0.62, 0.9), shell, [seatX, 0.985, z + 0.062]);
-  add('driver', new SphereGeometry(0.132, seg(20), seg(10), Math.PI * 0.1, Math.PI * 0.8, Math.PI * 0.34, Math.PI * 0.24).scale(0.93, 1, 1.12), { color: 0x050607, rough: 0.08, kind: 'driver' }, [seatX, 1.055, z]);
+  add('driver', new SphereGeometry(0.132, seg(20), seg(10), 0, Math.PI, Math.PI * 0.33, Math.PI * 0.24).scale(0.93, 1, 1.12), { color: 0x050607, rough: 0.08, kind: 'driver' }, [seatX, 1.055, z]);
   add('driver', new CylinderGeometry(0.075, 0.13, 0.1, seg(12)).scale(1, 1, 0.8), { color: 0x101112, rough: 0.9, kind: 'driver' }, [seatX, 0.92, z]);
   return out;
 }

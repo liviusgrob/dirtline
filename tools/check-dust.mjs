@@ -13,7 +13,7 @@ let bad = false;
 try {
   for (let i = 0; i < 60; i++) { try { await fetch(`http://localhost:${port}/`); break; } catch { await new Promise((r) => setTimeout(r, 250)); } }
   const browser = await chromium.launch({ args: ['--use-angle=swiftshader', '--enable-unsafe-swiftshader', '--ignore-gpu-blocklist'] });
-  const rows = await Promise.all([['chase', 1], ['chase', 4], ['chase', 8], ['cockpit', 6]].map(async ([cam, place]) => {
+  const rows = await Promise.all([['chase', 1], ['chase', 4], ['chase', 8], ['cockpit', 6], ['track', 2]].map(async ([cam, place]) => {
     const page = await browser.newPage({ viewport: { width: 256, height: 144 } });
     await page.goto(`http://localhost:${port}/?shot=1&t=0&cam=${cam}&place=${place}&q=high`);
     await page.waitForFunction(() => document.title !== 'DIRTLINE', null, { timeout: 90000 });
