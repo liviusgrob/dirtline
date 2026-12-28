@@ -1,0 +1,156 @@
+// Sun with cascaded shadows, sky, reflections and the haze between them.
+
+import {
+  BackSide, Color, DataTexture, EquirectangularReflectionMapping, LinearFilter, Mesh, PMREMGenerator, RepeatWrapping, ShaderMaterial,
+  SphereGeometry, SRGBColorSpace, Texture, Vector3, type Material, type PerspectiveCamera, type Scene, type WebGLProgramParametersWithUniforms, type WebGLRenderer,
+} from 'three';
+import { CSM } from 'three/examples/jsm/csm/CSM.js';
+import { LOOK, skyShift, sunDirection, type SkyInfo } from './look.ts';
+
+const f = (n: number): string => n.toFixed(5);
+const vec = (v: Vector3 | Color): string => (v instanceof Color ? `vec3(${f(v.r)},${f(v.g)},${f(v.b)})` : `vec3(${f(v.x)},${f(v.y)},${f(v.z)})`);
+
+export interface ShaderPatch {
+  key: string;
+  apply: (shader: WebGLProgramParametersWithUniforms) => void;
+}
+
+export class Lighting {
+  readonly sun: Vector3;
+  readonly csm: CSM;
+  readonly sunColor: Color;
+  readonly sky: Mesh;
+  private lastFov = 0;
+  private lastAspect = 0;
+
+  constructor(renderer: WebGLRenderer, scene: Scene, camera: PerspectiveCamera, info: SkyInfo, skyImage: Texture, env: DataTexture, shadowSize: number, cascades: number) {
+    this.sun = sunDirection(info);
+    const [r, g, b] = info.sunIrradiance;
+    this.sunColor = new Color(r, g, b).multiplyScalar(LOOK.sunBoost);
+    installHaze(this.sun);
+
+    const strength = Math.max(this.sunColor.r, this.sunColor.g, this.sunColor.b);
+    this.csm = new CSM({
+      camera, parent: scene, cascades, maxFar: LOOK.shadowFar, mode: 'custom',
+      // Tight first cascade: the shadow under the car decides whether it stands on the ground.
+      customSplitsCallback: (n: number, _near: number, _far: number, out: number[]) => out.push(...(n === 3 ? [0.085, 0.32, 1] : [0.18, 1])),
+      shadowMapSize: shadowSize, lightDirection: this.sun.clone().negate(), lightIntensity: strength, lightNear: 1, lightFar: 420, lightMargin: 160,
+    });
+    this.csm.fade = true;
+    this.csm.lights.forEach((l, i) => {
+      l.color.copy(this.sunColor).multiplyScalar(1 / strength);
+      l.shadow.normalBias = [0.02, 0.05, 0.14][i] ?? 0.1;
+      l.shadow.bias = -0.00012;
+      l.shadow.radius = [2.2, 1.6, 1.2][i] ?? 1;
+    });
+
+    const shift = skyShift(info);
+    scene.environment = this.buildEnvironment(renderer, env, shift);
+    scene.environmentIntensity = LOOK.skyBoost;
+
+    skyImage.wrapS = RepeatWrapping;
+    skyImage.minFilter = LinearFilter;
+    skyImage.generateMipmaps = false;
+    skyImage.colorSpace = 'srgb-linear';
+    this.sky = new Mesh(new SphereGeometry(900, 48, 24), new ShaderMaterial({
+      side: BackSide, depthWrite: false, fog: false,
+      uniforms: { tSky: { value: skyImage } },
+      vertexShader: 'varying vec3 vDir; void main(){ vDir = position; gl_Position = projectionMatrix * modelViewMatrix * vec4(position,1.0); gl_Position.z = gl_Position.w * 0.99999; }',
+      fragmentShader: /* glsl */`
+        uniform sampler2D tSky; varying vec3 vDir;
+        ${HAZE}
+        void main(){
+          vec3 d = normalize(vDir);
+          float u = atan(d.z, d.x) / 6.28318530718 + 0.5 - ${f(shift)};
+          float v = acos(clamp(d.y, -1.0, 1.0)) / 3.14159265359 / ${f(info.rowsFromZenith)};
+          // Explicit gradients: atan jumps at the seam.
+          vec3 c = pow(texture2D(tSky, vec2(u, 1.0 - min(v, 0.999))).rgb, vec3(2.2)) * ${f(info.range)};
+          float s = dot(d, ${vec(this.sun)});
+          c += ${vec(this.sunColor)} * 22.0 * smoothstep(0.99986, 0.99993, s);
+          float low = exp(-max(d.y, 0.0) * 15.0);
+          c = mix(c, hazeColor(d), low * 0.5);
+          gl_FragColor = vec4(c, 1.0);
+        }`,
+    }));
+    this.sky.frustumCulled = false;
+    this.sky.renderOrder = -10;
+    scene.add(this.sky);
+    scene.fog = null;
+  }
+
+  private buildEnvironment(renderer: WebGLRenderer, env: DataTexture, shift: number): Texture {
+    // Turn the pixels, so no rotation convention can go wrong.
+    const { width: w, height: h, data } = env.image as { width: number; height: number; data: Uint16Array };
+    const turned = new Uint16Array(data.length);
+    const by = Math.round(shift * w);
+    for (let y = 0; y < h; y++) for (let x = 0; x < w; x++) {
+      const from = (y * w + x) * 4;
+      const to = (y * w + ((((x + by) % w) + w) % w)) * 4;
+      for (let k = 0; k < 4; k++) turned[to + k] = data[from + k]!;
+    }
+    env.image = { width: w, height: h, data: turned } as unknown as typeof env.image;
+    env.mapping = EquirectangularReflectionMapping;
+    env.needsUpdate = true;
+    const pmrem = new PMREMGenerator(renderer);
+    const target = pmrem.fromEquirectangular(env);
+    pmrem.dispose();
+    env.dispose();
+    return target.texture;
+  }
+
+  /** Every lit material has to pass through here, or it gets no shadows. */
+  setup<T extends Material>(material: T, patch?: ShaderPatch): T {
+    this.csm.setupMaterial(material);
+    const base = material.onBeforeCompile;
+    material.onBeforeCompile = (shader, renderer) => {
+      base.call(material, shader, renderer);
+      addHaze(shader);
+      patch?.apply(shader);
+    };
+    material.customProgramCacheKey = () => patch?.key ?? 'plain';
+    return material;
+  }
+
+  update(camera: PerspectiveCamera): void {
+    if (Math.abs(camera.fov - this.lastFov) > 0.05 || Math.abs(camera.aspect - this.lastAspect) > 1e-4) {
+      this.lastFov = camera.fov;
+      this.lastAspect = camera.aspect;
+      this.csm.updateFrustums();
+    }
+    camera.updateMatrixWorld();
+    this.csm.update();
+    this.sky.position.setFromMatrixPosition(camera.matrixWorld);
+  }
+}
+
+// ---- Haze: distance fog that glows around the sun. It replaces three's fog
+// in every material, so ground, trees, car and dust sink into the same air.
+
+let HAZE = '';
+
+function installHaze(sun: Vector3): void {
+  HAZE = /* glsl */`
+    vec3 hazeColor(vec3 dir) {
+      float s = max(dot(dir, ${vec(sun)}), 0.0);
+      float glow = 0.16 * pow(s, 2.0) + 0.42 * pow(s, 9.0) + 0.55 * pow(s, 48.0);
+      return ${vec(LOOK.fogColor)} * 0.62 + ${vec(LOOK.fogSunColor)} * glow;
+    }
+    float hazeAmount(float dist) { return 1.0 - exp(-dist * ${f(LOOK.fogDensity)} - dist * dist * 0.0000035); }
+  `;
+}
+
+export const hazeGlsl = (): string => HAZE;
+
+function addHaze(shader: WebGLProgramParametersWithUniforms): void {
+  shader.vertexShader = shader.vertexShader
+    .replace('#include <common>', '#include <common>\nvarying vec3 vHaze;')
+    .replace('#include <project_vertex>', '#include <project_vertex>\nvHaze = transpose(mat3(viewMatrix)) * mvPosition.xyz;');
+  shader.fragmentShader = shader.fragmentShader
+    .replace('#include <common>', `#include <common>\nvarying vec3 vHaze;\n${HAZE}`)
+    .replace('#include <opaque_fragment>', '#include <opaque_fragment>\n{ float hd = length(vHaze); /* the mirrored sun overflows half floats */ gl_FragColor.rgb = mix(min(gl_FragColor.rgb, vec3(120.0)), hazeColor(vHaze / hd), hazeAmount(hd)); }');
+}
+
+export function useSrgb(t: Texture): Texture {
+  t.colorSpace = SRGBColorSpace;
+  return t;
+}
