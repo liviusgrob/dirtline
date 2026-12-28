@@ -10,7 +10,10 @@
     "test": "node --test \"tests/*.test.ts\"",
     "sim": "node tools/sim.ts",
     "shots": "node tools/shots.mjs",
+    "plan": "node tools/plan-track.ts",
     "check:view": "node tools/check-view.mjs",
+    "check:hitches": "node tools/check-hitches.mjs",
+    "check:budget": "node tools/check-budget.mjs",
     "assets:catalog": "node tools/build-catalog.mjs"
   },
   "dependencies": {

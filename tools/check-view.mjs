@@ -5,7 +5,7 @@ import { createRequire } from 'node:module';
 
 const { chromium } = createRequire(import.meta.url)('playwright');
 const port = 4187;
-const server = spawn(process.execPath, ['node_modules/vite/bin/vite.js', 'preview', '--port', String(port), '--strictPort'], { stdio: 'ignore', cwd: new URL('..', import.meta.url).pathname });
+const server = spawn(process.execPath, ['node_modules/vite/bin/vite.js', 'preview', '--port', String(port), '--strictPort', '--bypass-lock'], { stdio: 'ignore', cwd: new URL('..', import.meta.url).pathname });
 let blocked = 0;
 try {
   for (let i = 0; i < 60; i++) { try { await fetch(`http://localhost:${port}/`); break; } catch { await new Promise((r) => setTimeout(r, 250)); } }
@@ -14,22 +14,21 @@ try {
   await page.goto(`http://localhost:${port}/?shot=1&t=0.1&cam=hood&q=low`);
   await page.waitForFunction(() => document.title === 'shot ready', null, { timeout: 90000 });
   const result = await page.evaluate(() => {
-    const { view, camera } = window.dirtline;
+    const { fleet, hero, camera } = window.dirtline;
     const V = camera.position.constructor;
-    view.root.updateMatrixWorld(true);
     const out = {};
     for (const mount of ['hood', 'cockpit']) {
-      view.setInside(mount === 'cockpit');
-      const o = view.mounts[mount];
+      const o = hero.mounts[mount];
       const tris = [];
-      view.body.traverse((q) => {
-        if (!q.isMesh) return;
-        for (let a = q; a; a = a.parent) if (!a.visible) return;
-        const p = q.geometry.getAttribute('position');
-        const ix = q.geometry.index;
-        const m = view.root.matrixWorld.clone().invert().multiply(q.matrixWorld);
-        for (let i = 0; i < (ix ? ix.count : p.count); i += 3) tris.push([...[0, 1, 2].map((k) => new V().fromBufferAttribute(p, ix ? ix.getX(i + k) : i + k).applyMatrix4(m)), q.name]);
-      });
+      for (const { geometry, matrix, names } of fleet.parts) {
+        const p = geometry.getAttribute('position'), ix = geometry.index, kind = geometry.getAttribute('aSurf');
+        for (const { name, start, count } of names) for (let i = start; i < start + count; i += 3) {
+          // The driver is not drawn from the inside.
+          if (kind.getZ(ix.getX(i)) === 6) continue;
+          tris.push([...[0, 1, 2].map((k) => new V().fromBufferAttribute(p, ix.getX(i + k)).applyMatrix4(matrix)), name]);
+        }
+      }
+      if (tris.length < 20000) throw new Error(`only ${tris.length} triangles to test against`);
       const hits = {};
       let rays = 0;
       for (let ax = -28; ax <= 28; ax += 4) for (let ay = -2; ay <= 16; ay += 3) {

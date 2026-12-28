@@ -1,7 +1,7 @@
 // Sun with cascaded shadows, sky, reflections and the haze between them.
 
 import {
-  BackSide, Color, DataTexture, EquirectangularReflectionMapping, LinearFilter, Mesh, PMREMGenerator, RepeatWrapping, ShaderMaterial,
+  BackSide, Color, DataTexture, EquirectangularReflectionMapping, Frustum, LinearFilter, Mesh, PMREMGenerator, RepeatWrapping, ShaderMaterial,
   SphereGeometry, SRGBColorSpace, Texture, Vector3, type Material, type PerspectiveCamera, type Scene, type WebGLProgramParametersWithUniforms, type WebGLRenderer,
 } from 'three';
 import { CSM } from 'three/examples/jsm/csm/CSM.js';
@@ -15,7 +15,14 @@ export interface ShaderPatch {
   apply: (shader: WebGLProgramParametersWithUniforms) => void;
 }
 
+/** Way of the light from the top of the tallest tree to the ground: nothing further off throws a shadow into the picture. */
+const SHADOW_REACH = 72;
+
+/** One shadow map. Tier 0 is the ground around the lens, tier 2 the distance. */
+export interface ShadowView { tier: number; frustum: Frustum }
+
 export class Lighting {
+  readonly shadows: ShadowView[] = [];
   readonly sun: Vector3;
   readonly csm: CSM;
   readonly sunColor: Color;
@@ -34,14 +41,17 @@ export class Lighting {
       camera, parent: scene, cascades, maxFar: LOOK.shadowFar, mode: 'custom',
       // Tight first cascade: the shadow under the car decides whether it stands on the ground.
       customSplitsCallback: (n: number, _near: number, _far: number, out: number[]) => out.push(...(n === 3 ? [0.085, 0.32, 1] : [0.18, 1])),
-      shadowMapSize: shadowSize, lightDirection: this.sun.clone().negate(), lightIntensity: strength, lightNear: 1, lightFar: 420, lightMargin: 160,
+      shadowMapSize: shadowSize, lightDirection: this.sun.clone().negate(), lightIntensity: strength, lightNear: 1, lightFar: 420, lightMargin: SHADOW_REACH,
     });
     this.csm.fade = true;
     this.csm.lights.forEach((l, i) => {
       l.color.copy(this.sunColor).multiplyScalar(1 / strength);
       l.shadow.normalBias = [0.02, 0.05, 0.14][i] ?? 0.1;
-      l.shadow.bias = -0.00012;
       l.shadow.radius = [2.2, 1.6, 1.2][i] ?? 1;
+      // Every map has its own layer, so each distance can use its own, simpler casters.
+      const tier = i + 3 - cascades;
+      l.shadow.camera.layers.set(1 + tier);
+      this.shadows.push({ tier, frustum: l.shadow.getFrustum() });
     });
 
     const shift = skyShift(info);
@@ -73,7 +83,7 @@ export class Lighting {
         }`,
     }));
     this.sky.frustumCulled = false;
-    this.sky.renderOrder = -10;
+    this.sky.renderOrder = 50; // last of the opaque things: only the pixels that stay free
     scene.add(this.sky);
     scene.fog = null;
   }
@@ -116,9 +126,21 @@ export class Lighting {
       this.lastFov = camera.fov;
       this.lastAspect = camera.aspect;
       this.csm.updateFrustums();
+      for (const l of this.csm.lights) {
+        // Only as deep as needed: fewer casters and finer steps of depth.
+        const c = l.shadow.camera;
+        c.far = SHADOW_REACH + (c.right - c.left) * 1.05 + 4;
+        c.updateProjectionMatrix();
+        l.shadow.bias = -0.05 / c.far;
+      }
     }
     camera.updateMatrixWorld();
     this.csm.update();
+    for (const l of this.csm.lights) {
+      l.updateMatrixWorld();
+      l.target.updateMatrixWorld();
+      l.shadow.updateMatrices(l);
+    }
     this.sky.position.setFromMatrixPosition(camera.matrixWorld);
   }
 }
@@ -147,7 +169,12 @@ function addHaze(shader: WebGLProgramParametersWithUniforms): void {
     .replace('#include <project_vertex>', '#include <project_vertex>\nvHaze = transpose(mat3(viewMatrix)) * mvPosition.xyz;');
   shader.fragmentShader = shader.fragmentShader
     .replace('#include <common>', `#include <common>\nvarying vec3 vHaze;\n${HAZE}`)
-    .replace('#include <opaque_fragment>', '#include <opaque_fragment>\n{ float hd = length(vHaze); /* the mirrored sun overflows half floats */ gl_FragColor.rgb = mix(min(gl_FragColor.rgb, vec3(120.0)), hazeColor(vHaze / hd), hazeAmount(hd)); }');
+    .replace('#include <opaque_fragment>', /* glsl */`#include <opaque_fragment>
+    { float hd = length(vHaze); 
+      /* The mirrored sun overflows half floats, and one broken pixel would spread through the bloom. */
+      vec3 hc = gl_FragColor.rgb;
+      hc = vec3(hc.r > 0.0 ? min(hc.r, 120.0) : 0.0, hc.g > 0.0 ? min(hc.g, 120.0) : 0.0, hc.b > 0.0 ? min(hc.b, 120.0) : 0.0);
+      gl_FragColor.rgb = mix(hc, hazeColor(vHaze / hd), hazeAmount(hd)); }`);
 }
 
 export function useSrgb(t: Texture): Texture {

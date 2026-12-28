@@ -30,7 +30,7 @@ export interface Assets {
   dryGrass: GLTF;
 }
 
-export async function loadAssets(renderer: WebGLRenderer, progress: (share: number) => void): Promise<Assets> {
+export async function loadAssets(renderer: WebGLRenderer, progress: (share: number) => void, anisotropy: number): Promise<Assets> {
   const base = `${import.meta.env.BASE_URL}assets/`;
   const manager = new LoadingManager();
   const expected = 28;
@@ -42,7 +42,7 @@ export async function loadAssets(renderer: WebGLRenderer, progress: (share: numb
   const texture = (name: string): Promise<CompressedTexture> => ktx.loadAsync(`${base}${name}.ktx2`);
   const model = (name: string): Promise<GLTF> => gltf.loadAsync(`${base}${name}.glb`);
   const layers = (suffix: string, space: ColorSpace): Promise<Texture> =>
-    Promise.all(GROUND_LAYERS.map((g) => texture(`ground/${g}_${suffix}`))).then((t) => stack(t, space, renderer));
+    Promise.all(GROUND_LAYERS.map((g) => texture(`ground/${g}_${suffix}`))).then((t) => stack(t, space, Math.min(anisotropy, renderer.capabilities.getMaxAnisotropy())));
 
   const [groundA, groundB, treeCards, grassCards, bark, skyInfo, skyImage, skyEnv, car, tyre, barrier, rocks, stones, shrub, dryGrass] = await Promise.all([
     layers('a', SRGBColorSpace), layers('b', ''), texture('plants/tree_cards'), texture('plants/grass_cards'), texture('plants/bark'),
@@ -63,7 +63,7 @@ export async function loadAssets(renderer: WebGLRenderer, progress: (share: numb
 }
 
 /** Joins equally sized KTX2 textures into one array texture. */
-function stack(textures: CompressedTexture[], space: ColorSpace, renderer: WebGLRenderer): Texture {
+function stack(textures: CompressedTexture[], space: ColorSpace, anisotropy: number): Texture {
   const first = textures[0]!;
   const { width, height } = first.image as { width: number; height: number };
   let out: Texture;
@@ -91,7 +91,7 @@ function stack(textures: CompressedTexture[], space: ColorSpace, renderer: WebGL
   out.minFilter = LinearMipmapLinearFilter;
   out.magFilter = LinearFilter;
   out.wrapS = out.wrapT = RepeatWrapping;
-  out.anisotropy = Math.min(8, renderer.capabilities.getMaxAnisotropy());
+  out.anisotropy = anisotropy;
   out.needsUpdate = true;
   textures.forEach((t) => t.dispose());
   return out;

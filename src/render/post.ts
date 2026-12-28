@@ -4,57 +4,45 @@ import {
   BlendFunction, BloomEffect, Effect, EffectAttribute, EffectComposer, EffectPass, RenderPass, SMAAEffect, SMAAPreset, ToneMappingEffect, ToneMappingMode,
 } from 'postprocessing';
 import { N8AOPostPass } from 'n8ao';
-import { HalfFloatType, Matrix4, Uniform, Vector3, type PerspectiveCamera, type Scene, type WebGLRenderer } from 'three';
+import { HalfFloatType, Matrix4, Uniform, type PerspectiveCamera, type Scene, type WebGLRenderer } from 'three';
+import type { CarView } from './fleet.ts';
 import { LOOK } from './look.ts';
+
+/** Most cars that can be told apart in the blur. */
+const CARS = 8;
 
 /**
  * Motion blur from depth: every pixel is traced back to where it was one frame
- * ago. Pixels inside the car's box move with the car, so in the chase view the
- * road streaks past while the car stays sharp.
+ * ago. The alpha channel says which car a pixel belongs to (world = 1), so each
+ * car moves with its own matrix, and in the chase view the road streaks past
+ * while the car stays sharp. Pixels of a car and of the road never mix.
  */
 class MotionBlur extends Effect {
   constructor(samples: number) {
     super('MotionBlur', /* glsl */`
-      uniform mat4 uInv; uniform mat4 uPrev; uniform mat4 uCarInv; uniform mat4 uCarPrev; uniform vec3 uHalf; uniform vec3 uCentre; uniform float uAmount;
+      uniform mat4 uBack[CARS + 1]; uniform float uAmount;
+      int owner(float a) { return a > 0.97 ? 0 : clamp(int(a * 16.0 + 0.5), 0, CARS); }
       void mainImage(const in vec4 inputColor, const in vec2 uv, const in float depth, out vec4 outputColor) {
-        vec4 w = uInv * vec4(uv * 2.0 - 1.0, depth * 2.0 - 1.0, 1.0);
-        w /= w.w;
-        vec4 local = uCarInv * w;
-        vec4 before = w;
-        vec3 o = abs(local.xyz - uCentre) - uHalf;
-        if (max(o.x, max(o.y, o.z)) < 0.0) before = uCarPrev * local;
-        vec4 p = uPrev * before;
+        int mine = owner(inputColor.a);
+        vec4 p = uBack[mine] * vec4(uv * 2.0 - 1.0, depth * 2.0 - 1.0, 1.0);
         vec2 last = p.xy / p.w * 0.5 + 0.5;
         vec2 v = (uv - last) * uAmount;
         float l = length(v * vec2(resolution.x / resolution.y, 1.0));
         v *= min(1.0, 0.055 / max(l, 1e-5));
-        if (p.w <= 0.0 || l < 0.0006) { outputColor = inputColor; return; }
+        if (p.w <= 0.0 || l < 0.0006) { outputColor = vec4(inputColor.rgb, 1.0); return; }
         float j = fract(52.9829189 * fract(dot(gl_FragCoord.xy, vec2(0.06711056, 0.00583715)))) - 0.5;
-        vec3 sum = vec3(0.0);
+        vec4 sum = vec4(min(inputColor.rgb, vec3(40.0)), 1.0) * 0.01;
         for (int i = 0; i < SAMPLES; i++) {
           vec2 q = uv + v * ((float(i) + 0.5 + j) / float(SAMPLES) - 0.5);
-          sum += min(texture2D(inputBuffer, clamp(q, vec2(0.001), vec2(0.999))).rgb, vec3(40.0));
+          vec4 t = texture2D(inputBuffer, clamp(q, vec2(0.001), vec2(0.999)));
+          if (owner(t.a) == mine) sum += vec4(min(t.rgb, vec3(40.0)), 1.0);
         }
-        outputColor = vec4(sum / float(SAMPLES), inputColor.a);
+        outputColor = vec4(sum.rgb / sum.a, 1.0);
       }`, {
       attributes: EffectAttribute.DEPTH, blendFunction: BlendFunction.SRC,
-      defines: new Map([['SAMPLES', String(samples)]]),
-      uniforms: new Map<string, Uniform>([
-        ['uInv', new Uniform(new Matrix4())], ['uPrev', new Uniform(new Matrix4())], ['uCarInv', new Uniform(new Matrix4())], ['uCarPrev', new Uniform(new Matrix4())],
-        ['uHalf', new Uniform(new Vector3())], ['uCentre', new Uniform(new Vector3(0, 0.7, 0.1))], ['uAmount', new Uniform(0.5)],
-      ]),
+      defines: new Map([['SAMPLES', String(samples)], ['CARS', String(CARS)]]),
+      uniforms: new Map<string, Uniform>([['uBack', new Uniform(Array.from({ length: CARS + 1 }, () => new Matrix4()))], ['uAmount', new Uniform(0.5)]]),
     });
-  }
-}
-
-/** One broken pixel would spread over the whole picture through the bloom. */
-class Clean extends Effect {
-  constructor() {
-    super('Clean', /* glsl */`
-      void mainImage(const in vec4 inputColor, const in vec2 uv, out vec4 outputColor) {
-        bool ok = all(greaterThanEqual(inputColor.rgb, vec3(0.0))) && all(lessThan(inputColor.rgb, vec3(60000.0)));
-        outputColor = ok ? inputColor : vec4(0.0, 0.0, 0.0, 1.0);
-      }`, { blendFunction: BlendFunction.SRC });
   }
 }
 
@@ -76,14 +64,15 @@ class Grade extends Effect {
   }
 }
 
-export interface PostOptions { ao: boolean; aoHalf: boolean; motionBlur: number; bloom: boolean }
+export interface PostOptions { ao: boolean; aoHalf: boolean; aoSamples: number; motionBlur: number; bloom: boolean; smaa: SMAAPreset }
 
 export class Post {
   readonly composer: EffectComposer;
   private readonly blur: MotionBlur | null = null;
   private readonly prev = new Matrix4();
-  private readonly carPrev = new Matrix4();
   private readonly now = new Matrix4();
+  private readonly inverse = new Matrix4();
+  private readonly step = new Matrix4();
   private readonly camera: PerspectiveCamera;
   private first = true;
 
@@ -92,10 +81,12 @@ export class Post {
     renderer.toneMappingExposure = LOOK.exposure;
     this.composer = new EffectComposer(renderer, { frameBufferType: HalfFloatType });
     this.composer.addPass(new RenderPass(scene, camera));
-    this.composer.addPass(new EffectPass(camera, new Clean()));
     if (opts.ao) {
       const ao = new N8AOPostPass(scene, camera, width, height);
-      Object.assign(ao.configuration, { aoRadius: 1.1, distanceFalloff: 0.6, intensity: 2.6, aoSamples: 12, denoiseSamples: 6, denoiseRadius: 10, halfRes: opts.aoHalf, gammaCorrection: false });
+      Object.assign(ao.configuration, { aoRadius: 1.1, distanceFalloff: 0.6, intensity: 2.6, aoSamples: opts.aoSamples, denoiseSamples: opts.aoHalf ? 4 : 6, denoiseRadius: 10, halfRes: opts.aoHalf, depthAwareUpsampling: true, gammaCorrection: false });
+      // Its search for transparent things would draw dust and glass two more times.
+      ao.configuration.transparencyAware = true;
+      ao.configuration.transparencyAware = false;
       this.composer.addPass(ao);
     }
     const hdr: Effect[] = [];
@@ -103,33 +94,37 @@ export class Post {
     if (opts.bloom) hdr.push(new BloomEffect({ mipmapBlur: true, luminanceThreshold: 3.2, luminanceSmoothing: 1.2, intensity: 0.34, radius: 0.72 }));
     if (hdr.length) this.composer.addPass(new EffectPass(camera, ...hdr));
     this.composer.addPass(new EffectPass(camera, new ToneMappingEffect({ mode: ToneMappingMode.ACES_FILMIC }), new Grade()));
-    this.composer.addPass(new EffectPass(camera, new SMAAEffect({ preset: SMAAPreset.MEDIUM })));
+    this.composer.addPass(new EffectPass(camera, new SMAAEffect({ preset: opts.smaa })));
     this.composer.setSize(width, height);
   }
 
   /** `shutter` = share of the frame the shutter is open, scaled to 60 fps. */
-  render(car: Matrix4, half: Vector3, shutter: number): void {
+  render(cars: CarView[], shutter: number): void {
     this.camera.updateMatrixWorld();
     this.now.multiplyMatrices(this.camera.projectionMatrix, this.camera.matrixWorldInverse);
     if (this.blur) {
       const u = this.blur.uniforms;
-      if (this.first) { this.prev.copy(this.now); this.carPrev.copy(car); }
-      (u.get('uInv')!.value as Matrix4).copy(this.now).invert();
-      (u.get('uPrev')!.value as Matrix4).copy(this.prev);
-      (u.get('uCarInv')!.value as Matrix4).copy(car).invert();
-      (u.get('uCarPrev')!.value as Matrix4).copy(this.carPrev);
-      (u.get('uHalf')!.value as Vector3).copy(half);
+      const back = u.get('uBack')!.value as Matrix4[];
+      if (this.first) this.prev.copy(this.now);
+      this.inverse.copy(this.now).invert();
+      back[0]!.multiplyMatrices(this.prev, this.inverse);
+      for (const c of cars) {
+        if (this.first) c.before.copy(c.root.matrixWorld);
+        // From the picture into the car, and out again where the car was.
+        this.step.copy(c.root.matrixWorld).invert().multiply(this.inverse).premultiply(c.before);
+        back[c.index + 1]!.multiplyMatrices(this.prev, this.step);
+      }
       u.get('uAmount')!.value = shutter;
     }
     this.composer.render();
-    this.remember(car);
+    this.remember(cars);
   }
 
   /** Stores the pose of this frame as "one frame ago" for the next one. */
-  remember(car: Matrix4): void {
+  remember(cars: CarView[]): void {
     this.camera.updateMatrixWorld();
     this.prev.multiplyMatrices(this.camera.projectionMatrix, this.camera.matrixWorldInverse);
-    this.carPrev.copy(car);
+    for (const c of cars) c.before.copy(c.root.matrixWorld);
     this.first = false;
   }
 
@@ -139,7 +134,7 @@ export class Post {
   }
 
   setSize(w: number, h: number): void {
-    this.composer.setSize(w, h);
+    this.composer.setSize(w, h, false);
   }
 
   dispose(): void {

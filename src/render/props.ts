@@ -1,15 +1,16 @@
 // Tyre walls, concrete, boards, gantries, rocks and loose stones.
 
 import {
-  BoxGeometry, CanvasTexture, Color, CylinderGeometry, DoubleSide, Euler, Group, InstancedMesh, LinearMipmapLinearFilter, Matrix4, Mesh, MeshStandardMaterial, PlaneGeometry,
-  Quaternion, SRGBColorSpace, Vector3, type BufferGeometry, type Material, type Texture,
+  BoxGeometry, BufferAttribute, CanvasTexture, Color, CylinderGeometry, DoubleSide, Euler, Group, LinearMipmapLinearFilter, Matrix4, Mesh, MeshStandardMaterial, PlaneGeometry,
+  Quaternion, SRGBColorSpace, Vector3, type BufferGeometry, type Texture,
 } from 'three';
 import { mergeGeometries } from 'three/examples/jsm/utils/BufferGeometryUtils.js';
 import type { GLTF } from 'three/examples/jsm/loaders/GLTFLoader.js';
 import { GANTRY_HALF, type Item } from '../sim/layout.ts';
-import { clamp, lerp } from '../sim/math.ts';
+import { lerp } from '../sim/math.ts';
 import { makeRng } from '../sim/rng.ts';
 import type { Track } from '../sim/track.ts';
+import { castIn, type Fields, type Thing } from './field.ts';
 import { visualHeight } from './ground.ts';
 import type { Lighting } from './lighting.ts';
 import { plain } from './plants.ts';
@@ -24,103 +25,128 @@ function meshes(gltf: GLTF): Mesh[] {
   return out;
 }
 
-/** The part alone, centred, its longest side 1 m. */
-function unit(m: Mesh): BufferGeometry {
-  const g = plain(m.geometry).applyMatrix4(m.matrixWorld);
-  g.center();
-  const b = g.boundingBox!;
+/** The parts of a file, each with its coarser copies. */
+function detailed(gltf: GLTF, levels: number): Mesh[][] {
+  const all = meshes(gltf);
+  return all.filter((m) => !/_l\d$/.test(m.name)).map((m) => Array.from({ length: levels }, (_, k) => {
+    const found = k === 0 ? m : all.find((o) => o.name === `${m.name}_l${k}`);
+    if (!found) throw new Error(`level ${k} of ${m.name} is missing`);
+    return found;
+  }));
+}
+
+/** A part and its coarser copies, centred together, the longest side 1 m. */
+function unit(levels: Mesh[]): BufferGeometry[] {
+  const all = levels.map((m) => plain(m.geometry).applyMatrix4(m.matrixWorld));
+  all[0]!.computeBoundingBox();
+  const b = all[0]!.boundingBox!;
+  const c = b.getCenter(new Vector3());
   const k = 1 / Math.max(b.max.x - b.min.x, b.max.y - b.min.y, b.max.z - b.min.z);
-  g.scale(k, k, k);
-  g.computeBoundingBox();
+  for (const g of all) { g.translate(-c.x, -c.y, -c.z); g.scale(k, k, k); g.computeBoundingBox(); }
+  return all;
+}
+
+/** Gives every corner of a part the same colour, so that parts can share one mesh. */
+function tint(g: BufferGeometry, color: Color, uv?: [number, number, number, number]): BufferGeometry {
+  const n = g.getAttribute('position').count;
+  const c = new Float32Array(n * 3);
+  for (let i = 0; i < n; i++) color.toArray(c, i * 3);
+  g.setAttribute('color', new BufferAttribute(c, 3));
+  const t = g.getAttribute('uv');
+  for (let i = 0; i < n; i++) t.setXY(i, uv ? lerp(uv[0], uv[2], t.getX(i)) : WHITE.x, uv ? lerp(uv[1], uv[3], t.getY(i)) : WHITE.y);
   return g;
 }
 
 /** Lower parts of everything outdoors are dusty. */
-const dusty = { key: 'dusty', apply(shader: { vertexShader: string; fragmentShader: string }): void {
-  shader.vertexShader = shader.vertexShader.replace('#include <common>', '#include <common>\nvarying float vLow;').replace('#include <begin_vertex>', '#include <begin_vertex>\nvLow = position.y;');
+const dusty = (own: boolean) => ({ key: own ? 'dusty' : 'dusty-merged', apply(shader: { vertexShader: string; fragmentShader: string }): void {
+  // Merged boards and posts bring their height above the ground along.
+  shader.vertexShader = shader.vertexShader.replace('#include <common>', `#include <common>\n${own ? '' : 'attribute float aLow;'} varying float vLow;`).replace('#include <begin_vertex>', `#include <begin_vertex>\nvLow = ${own ? 'position.y' : 'aLow'};`);
   shader.fragmentShader = shader.fragmentShader.replace('#include <common>', '#include <common>\nvarying float vLow;')
     .replace('#include <map_fragment>', '#include <map_fragment>\ndiffuseColor.rgb = mix(diffuseColor.rgb, vec3(0.36,0.285,0.205), 0.18 + 0.5 * (1.0 - smoothstep(0.0, 0.55, vLow)));');
-} };
+} });
 
 export class Props {
   readonly group = new Group();
 
-  constructor(track: Track, lighting: Lighting, items: Item[], models: { tyre: GLTF; barrier: GLTF; rocks: GLTF; stones: GLTF }, stoneDensity: number) {
-    this.tyres(lighting, items, models.tyre);
-    this.barriers(lighting, items, models.barrier);
+  constructor(track: Track, lighting: Lighting, fields: Fields, items: Item[], models: { tyre: GLTF; barrier: GLTF; rocks: GLTF; stones: GLTF }, stoneDensity: number) {
+    this.tyres(lighting, fields, items, models.tyre);
+    this.barriers(lighting, fields, items, models.barrier);
     this.boards(lighting, items);
     this.gantries(lighting, items);
     this.tape(lighting, items);
-    this.rocks(track, lighting, models.rocks);
-    this.stones(track, lighting, models.stones, stoneDensity);
+    this.rocks(track, lighting, fields, models.rocks);
+    this.stones(track, lighting, fields, models.stones, stoneDensity);
   }
 
-  private instanced(geometry: BufferGeometry, material: Material, list: { m: Matrix4; c?: Color }[], cast = true): void {
-    if (list.length === 0) return;
-    const mesh = new InstancedMesh(geometry, material, list.length);
-    list.forEach((it, i) => { mesh.setMatrixAt(i, it.m); if (it.c) mesh.setColorAt(i, it.c); });
-    mesh.castShadow = cast;
-    mesh.receiveShadow = true;
-    mesh.computeBoundingSphere();
-    this.group.add(mesh);
-  }
-
-  private tyres(lighting: Lighting, items: Item[], model: GLTF): void {
-    const src = meshes(model)[0]!;
-    const g = plain(src.geometry).applyMatrix4(src.matrixWorld);
+  private tyres(lighting: Lighting, fields: Fields, items: Item[], model: GLTF): void {
+    const src = detailed(model, 2)[0]!;
+    const shapes = src.map((m) => plain(m.geometry).applyMatrix4(m.matrixWorld));
     // Lay the tyre flat, 0.8 m across.
-    g.center();
-    g.rotateX(Math.PI / 2);
-    g.scale(1.33, 1.5, 1.33);
-    const old = src.material as MeshStandardMaterial;
+    shapes[0]!.computeBoundingBox();
+    const middle = shapes[0]!.boundingBox!.getCenter(new Vector3());
+    for (const g of shapes) { g.translate(-middle.x, -middle.y, -middle.z); g.rotateX(Math.PI / 2); g.scale(1.33, 1.5, 1.33); }
+    shapes[0]!.computeBoundingBox();
+    const box = shapes[0]!.boundingBox!;
+    const old = src[0]!.material as MeshStandardMaterial;
     const mat = lighting.setup(new MeshStandardMaterial({ map: old.map, normalMap: old.normalMap, roughness: 0.95, color: 0xffffff }));
     const rnd = makeRng(8);
-    const list: { m: Matrix4; c: Color }[] = [];
+    const list: Thing[] = [];
     for (const it of items) {
       if (it.type !== 'tyres') continue;
       const paint = Math.floor(it.n / 3) % 2 === 0 ? new Color(3.4, 3.2, 2.9) : new Color(3.2, 0.42, 0.18);
       for (let k = 0; k < 3; k++) {
         const c = k === 1 ? new Color(0.95, 0.9, 0.82) : paint.clone().multiplyScalar(0.75 + 0.3 * rnd());
-        list.push({ m: new Matrix4().compose(new Vector3(it.x + (rnd() - 0.5) * 0.09, it.y + 0.1 + k * 0.235, it.z + (rnd() - 0.5) * 0.09), yawOf(rnd() * 6.28), new Vector3(1, 1, 1)), c });
+        list.push({ m: new Matrix4().compose(new Vector3(it.x + (rnd() - 0.5) * 0.09, it.y + 0.1 + k * 0.235, it.z + (rnd() - 0.5) * 0.09), yawOf(rnd() * 6.28), new Vector3(1, 1, 1)), c, shape: 0 });
       }
     }
-    this.instanced(g, mat, list);
+    // For the sun a tyre is a drum.
+    const drum = (sides: number): BufferGeometry[] => [new CylinderGeometry(box.max.x * 0.97, box.max.x * 0.97, (box.max.y - box.min.y) * 0.96, sides)];
+    fields.add(list, { name: 'tyres', size: 14, material: mat, order: 2, levels: [{ shapes: [shapes[0]!], to: 14 }, { shapes: [shapes[1]!], to: 160 }], casters: [drum(16), drum(8), drum(6)] }, this.group);
   }
 
-  private barriers(lighting: Lighting, items: Item[], model: GLTF): void {
-    const src = meshes(model)[0]!;
-    const g = plain(src.geometry).applyMatrix4(src.matrixWorld);
-    g.computeBoundingBox();
-    const b = g.boundingBox!;
-    g.translate(-(b.min.x + b.max.x) / 2, -b.min.y, -(b.min.z + b.max.z) / 2);
-    const old = src.material as MeshStandardMaterial;
-    const mat = lighting.setup(new MeshStandardMaterial({ map: old.map, normalMap: old.normalMap, roughness: 0.92 }), dusty);
+  private barriers(lighting: Lighting, fields: Fields, items: Item[], model: GLTF): void {
+    const src = detailed(model, 3)[0]!;
+    const shapes = src.map((m) => plain(m.geometry).applyMatrix4(m.matrixWorld));
+    shapes[0]!.computeBoundingBox();
+    const b = shapes[0]!.boundingBox!;
+    const [x, y, z] = [-(b.min.x + b.max.x) / 2, -b.min.y, -(b.min.z + b.max.z) / 2];
+    for (const g of shapes) g.translate(x, y, z);
+    const old = src[0]!.material as MeshStandardMaterial;
+    const mat = lighting.setup(new MeshStandardMaterial({ map: old.map, normalMap: old.normalMap, roughness: 0.92 }), dusty(true));
     const rnd = makeRng(18);
-    const list = items.filter((i) => i.type === 'barrier').map((it) => ({
+    const list: Thing[] = items.filter((i) => i.type === 'barrier').map((it) => ({
       m: new Matrix4().compose(new Vector3(it.x, it.y - 0.04, it.z), yawOf(it.yaw + Math.PI / 2 + (rnd() - 0.5) * 0.05 + (rnd() < 0.5 ? Math.PI : 0)), new Vector3(0.96, 1, 1)),
-      c: new Color().setScalar(0.85 + 0.3 * rnd()),
+      c: new Color().setScalar(0.85 + 0.3 * rnd()), shape: 0,
     }));
-    this.instanced(g, mat, list);
+    const [fine, mid, coarse] = shapes.map((g) => [g]) as [BufferGeometry[], BufferGeometry[], BufferGeometry[]];
+    fields.add(list, { name: 'barriers', size: 14, material: mat, order: 2, levels: [{ shapes: fine, to: 9 }, { shapes: mid, to: 45 }, { shapes: coarse, to: 300 }], casters: [mid, coarse, coarse] }, this.group);
   }
 
+  /** All boards share one picture and one mesh. */
   private boards(lighting: Lighting, items: Item[]): void {
-    const back = lighting.setup(new MeshStandardMaterial({ color: 0x9a948a, roughness: 0.8 }), dusty);
-    const wood = lighting.setup(new MeshStandardMaterial({ color: 0x6d5a44, roughness: 0.95 }), dusty);
-    const looks = BOARDS.map(([a, b, text, style]) => lighting.setup(new MeshStandardMaterial({ map: boardTexture(a, b, text, style), roughness: 0.55 }), dusty));
-    const face = new PlaneGeometry(3.1, 0.95).translate(0, 0.62, 0.026);
-    const body = new BoxGeometry(3.1, 0.95, 0.05).translate(0, 0.62, 0);
-    const leg = mergeGeometries([-1.3, 0, 1.3].map((x) => new BoxGeometry(0.07, 1.2, 0.07).translate(x, 0.45, -0.07)))!;
-    const lists: { m: Matrix4 }[][] = looks.map(() => []);
-    const all: { m: Matrix4 }[] = [];
+    const back = new Color(0x9a948a);
+    const wood = new Color(0x6d5a44);
+    const parts: BufferGeometry[] = [];
     for (const it of items) {
       if (it.type !== 'board') continue;
-      const m = new Matrix4().compose(new Vector3(it.x, it.y, it.z), yawOf(it.yaw).multiply(new Quaternion().setFromEuler(new Euler(-0.07, 0, Math.sin(it.n * 7) * 0.012))), new Vector3(1, 1, 1));
-      lists[it.n % looks.length]!.push({ m });
-      all.push({ m });
+      const look = it.n % BOARDS.length;
+      const v = 1 - (look + 1) / (BOARDS.length + 0.1);
+      const board = mergeGeometries([
+        tint(new PlaneGeometry(3.1, 0.95).translate(0, 0.62, 0.026), new Color(1, 1, 1), [0, v + 0.002, 1, v + 1 / (BOARDS.length + 0.1) - 0.002]),
+        tint(new BoxGeometry(3.1, 0.95, 0.05).translate(0, 0.62, 0), back),
+        ...[-1.3, 0, 1.3].map((x) => tint(new BoxGeometry(0.07, 1.2, 0.07).translate(x, 0.45, -0.07), wood)),
+      ])!;
+      low(board);
+      parts.push(board.applyMatrix4(new Matrix4().compose(new Vector3(it.x, it.y, it.z), yawOf(it.yaw).multiply(new Quaternion().setFromEuler(new Euler(-0.07, 0, Math.sin(it.n * 7) * 0.012))), new Vector3(1, 1, 1))));
     }
-    lists.forEach((l, i) => this.instanced(face, looks[i]!, l, false));
-    this.instanced(body, back, all);
-    this.instanced(leg, wood, all);
+    this.solid(new Mesh(mergeGeometries(parts)!, lighting.setup(new MeshStandardMaterial({ map: boardsTexture(), vertexColors: true, roughness: 0.68 }), dusty(false))));
+  }
+
+  private solid(mesh: Mesh): void {
+    castIn(mesh, [0, 1, 2]);
+    mesh.receiveShadow = true;
+    mesh.renderOrder = 2;
+    this.group.add(mesh);
   }
 
   private gantries(lighting: Lighting, items: Item[]): void {
@@ -130,7 +156,7 @@ export class Props {
       const parts: BufferGeometry[] = [];
       const tube = (a: Vector3, b: Vector3, r: number): void => {
         const l = a.distanceTo(b);
-        parts.push(new CylinderGeometry(r, r, l, 7).applyQuaternion(new Quaternion().setFromUnitVectors(UP, b.clone().sub(a).normalize())).translate((a.x + b.x) / 2, (a.y + b.y) / 2, (a.z + b.z) / 2));
+        parts.push(new CylinderGeometry(r, r, l, r > 0.02 ? 6 : 4, 1, true).applyQuaternion(new Quaternion().setFromUnitVectors(UP, b.clone().sub(a).normalize())).translate((a.x + b.x) / 2, (a.y + b.y) / 2, (a.z + b.z) / 2));
       };
       const truss = (from: Vector3, to: Vector3, u: Vector3, v: Vector3): void => {
         const n = Math.round(from.distanceTo(to) / 0.5);
@@ -148,25 +174,21 @@ export class Props {
       }
       truss(new Vector3(-GANTRY_HALF, top, 0), new Vector3(GANTRY_HALF, top, 0), UP, Z);
       const frame = new Mesh(mergeGeometries(parts.map((p) => p.toNonIndexed()))!, steel);
-      const banner = new Mesh(new PlaneGeometry(GANTRY_HALF * 2 - 0.6, 1.25), lighting.setup(new MeshStandardMaterial({ map: gantryTexture(it.n === 0 ? 'START' : 'FINISH'), roughness: 0.7 })));
-      const rear = new Mesh(banner.geometry, banner.material);
-      banner.position.set(0, top - 0.05, -0.25);
-      banner.rotation.y = Math.PI;
-      rear.position.set(0, top - 0.05, 0.25);
-      const g = new Group();
-      g.add(frame, banner, rear);
-      for (const o of [frame, banner, rear]) { o.castShadow = true; o.receiveShadow = true; }
-      g.position.set(it.x, it.y, it.z);
-      g.rotation.y = it.yaw;
-      this.group.add(g);
+      const cloth = (): BufferGeometry => new PlaneGeometry(GANTRY_HALF * 2 - 0.6, 1.25);
+      const banner = new Mesh(mergeGeometries([cloth().rotateY(Math.PI).translate(0, top - 0.05, -0.25), cloth().translate(0, top - 0.05, 0.25)])!, lighting.setup(new MeshStandardMaterial({ map: gantryTexture(it.n === 0 ? 'START' : 'FINISH'), roughness: 0.7 })));
+      for (const o of [frame, banner]) {
+        o.position.set(it.x, it.y, it.z);
+        o.rotation.y = it.yaw;
+        this.solid(o);
+      }
     }
   }
 
   /** Wooden posts with red and white tape, where spectators will stand. */
   private tape(lighting: Lighting, items: Item[]): void {
-    const wood = lighting.setup(new MeshStandardMaterial({ color: 0x7a644a, roughness: 0.95 }), dusty);
+    const wood = lighting.setup(new MeshStandardMaterial({ color: 0x7a644a, roughness: 0.95 }), dusty(false));
     const posts = items.filter((i) => i.type === 'post');
-    this.instanced(new CylinderGeometry(0.035, 0.045, 1.3, 7).translate(0, 0.5, 0), wood, posts.map((p) => ({ m: new Matrix4().makeTranslation(p.x, p.y, p.z) })));
+    this.solid(new Mesh(mergeGeometries(posts.map((p) => low(new CylinderGeometry(0.035, 0.045, 1.3, 7).translate(0, 0.5, 0)).translate(p.x, p.y, p.z)))!, wood));
     const strips: BufferGeometry[] = [];
     for (let i = 1; i < posts.length; i++) {
       const a = posts[i - 1]!;
@@ -197,17 +219,17 @@ export class Props {
     t.colorSpace = SRGBColorSpace;
     t.wrapS = 1000;
     const mesh = new Mesh(mergeGeometries(strips)!, lighting.setup(new MeshStandardMaterial({ map: t, side: DoubleSide, roughness: 0.6 })));
-    mesh.castShadow = true;
+    castIn(mesh, [0, 1]);
     this.group.add(mesh);
   }
 
-  private rocks(track: Track, lighting: Lighting, model: GLTF): void {
-    const src = meshes(model);
+  private rocks(track: Track, lighting: Lighting, fields: Fields, model: GLTF): void {
+    const src = detailed(model, 2).slice(0, 3);
     const shapes = src.map(unit);
-    const old = src[0]!.material as MeshStandardMaterial;
+    const old = src[0]![0]!.material as MeshStandardMaterial;
     const mat = lighting.setup(new MeshStandardMaterial({ map: old.map, normalMap: old.normalMap, roughness: 0.95, color: 0xe8dcc8 }));
     const rnd = makeRng(55);
-    const lists: { m: Matrix4; c: Color }[][] = src.map(() => []);
+    const things: Thing[] = [];
     for (let i = 0; i < 130; i++) {
       const s = rnd() * track.length;
       const side = rnd() < 0.5 ? -1 : 1;
@@ -217,21 +239,21 @@ export class Props {
       if (at.edge < 8) continue;
       const k = lerp(0.18, 1.15, rnd() ** 2.4);
       const which = Math.floor(rnd() * src.length);
-      const m = new Matrix4().compose(new Vector3(p.x, track.height(p.x, p.z) + shapes[which]!.boundingBox!.max.y * k * 0.45, p.z), yawOf(rnd() * 6.28), new Vector3(k, k * (0.7 + 0.4 * rnd()), k));
-      lists[which]!.push({ m, c: new Color().setScalar(0.8 + 0.4 * rnd()) });
+      const m = new Matrix4().compose(new Vector3(p.x, track.height(p.x, p.z) + shapes[which]![0]!.boundingBox!.max.y * k * 0.45, p.z), yawOf(rnd() * 6.28), new Vector3(k, k * (0.7 + 0.4 * rnd()), k));
+      things.push({ m, shape: which, rank: -k, c: new Color().setScalar(0.8 + 0.4 * rnd()) });
     }
-    shapes.forEach((g, i) => this.instanced(g, mat, lists[i]!));
+    const [fine, coarse] = [0, 1].map((l) => shapes.map((g) => g[l]!)) as [BufferGeometry[], BufferGeometry[]];
+    fields.add(things, { name: 'rocks', size: 24, material: mat, order: 3, levels: [{ shapes: fine, to: 16 }, { shapes: coarse, to: 160 }], casters: [coarse, coarse, null] }, this.group);
   }
 
   /** Thousands of loose stones, dense on the rim, sparse on the driving line. */
-  private stones(track: Track, lighting: Lighting, model: GLTF, density: number): void {
-    const src = meshes(model);
+  private stones(track: Track, lighting: Lighting, fields: Fields, model: GLTF, density: number): void {
+    const src = detailed(model, 2).slice(0, 3);
     const shapes = src.map(unit);
-    const old = src[0]!.material as MeshStandardMaterial;
-    const mat = lighting.setup(new MeshStandardMaterial({ map: old.map, normalMap: old.normalMap, roughness: 0.95 }));
+    const old = src[0]![0]!.material as MeshStandardMaterial;
+    const mat = lighting.setup(new MeshStandardMaterial({ map: old.map, roughness: 0.95 }));
     const rnd = makeRng(56);
-    const cells = 11;
-    const lists: { m: Matrix4; c: Color }[][][] = src.map(() => Array.from({ length: cells }, () => []));
+    const things: Thing[] = [];
     for (let i = 0; i < 30000 * density; i++) {
       const s = rnd() * track.length;
       const w = track.sample(track.width, s);
@@ -244,11 +266,13 @@ export class Props {
       const size = rim ? lerp(0.018, 0.13, rnd() ** 4.2) : lerp(0.012, 0.04, rnd() ** 2.5);
       const which = Math.floor(rnd() * src.length);
       const tilt = new Quaternion().setFromEuler(new Euler((rnd() - 0.5) * 0.9, rnd() * 6.28, (rnd() - 0.5) * 0.9));
-      const m = new Matrix4().compose(new Vector3(p.x, visualHeight(track, p.x, p.z, at) + shapes[which]!.boundingBox!.max.y * size * 0.35, p.z), tilt, new Vector3(size, size * lerp(0.7, 1.1, rnd()), size));
+      const m = new Matrix4().compose(new Vector3(p.x, visualHeight(track, p.x, p.z, at) + shapes[which]![0]!.boundingBox!.max.y * size * 0.35, p.z), tilt, new Vector3(size, size * lerp(0.7, 1.1, rnd()), size));
       const v = lerp(0.75, 1.5, rnd());
-      lists[which]![clamp(Math.floor((s / track.length) * cells), 0, cells - 1)]!.push({ m, c: new Color(v * 1.12, v * 0.95, v * 0.76) });
+      things.push({ m, shape: which, rank: -size, c: new Color(v * 1.12, v * 0.95, v * 0.76) });
     }
-    shapes.forEach((g, i) => { for (const l of lists[i]!) this.instanced(g, mat, l, false); });
+    // Small stones vanish first: at 60 m only the big ones are a pixel wide.
+    const [fine, coarse] = [0, 1].map((l) => shapes.map((g) => g[l]!)) as [BufferGeometry[], BufferGeometry[]];
+    fields.add(things, { name: 'stones', size: 7, material: mat, order: 7, levels: [{ shapes: fine, to: 5 }, { shapes: coarse, to: 90, share: (d) => Math.max(0.1, 1.25 - d / 32) }] }, this.group);
   }
 }
 
@@ -260,19 +284,36 @@ const BOARDS: [string, string, string, string][] = [
   ['#f3efe6', '#1d5c3a', 'waldtal.', '900 112px "Trebuchet MS", Arial, sans-serif'],
 ];
 
-function boardTexture(back: string, front: string, text: string, font: string): Texture {
+/** A white spot of the board picture, for parts that only have a colour. */
+const WHITE = { x: 0.5, y: 0.004 };
+
+/** Height above the ground, before the part moves to its place. */
+function low(g: BufferGeometry): BufferGeometry {
+  const p = g.getAttribute('position');
+  const a = new Float32Array(p.count);
+  for (let i = 0; i < p.count; i++) a[i] = p.getY(i);
+  g.setAttribute('aLow', new BufferAttribute(a, 1));
+  return g;
+}
+
+function boardsTexture(): Texture {
   const c = document.createElement('canvas');
+  const h = 314;
   c.width = 1024;
-  c.height = 314;
+  c.height = Math.round(h * (BOARDS.length + 0.1));
   const g = c.getContext('2d')!;
-  g.fillStyle = back;
-  g.fillRect(0, 0, 1024, 314);
-  g.fillStyle = front;
-  g.fillRect(0, 286, 1024, 12);
-  g.textAlign = 'center';
-  g.textBaseline = 'middle';
-  g.font = font;
-  g.fillText(text, 512, 150);
+  g.fillStyle = '#fff';
+  g.fillRect(0, 0, c.width, c.height);
+  BOARDS.forEach(([back, front, text, font], i) => {
+    g.fillStyle = back;
+    g.fillRect(0, i * h, 1024, h);
+    g.fillStyle = front;
+    g.fillRect(0, i * h + 286, 1024, 12);
+    g.textAlign = 'center';
+    g.textBaseline = 'middle';
+    g.font = font;
+    g.fillText(text, 512, i * h + 150);
+  });
   return image(c);
 }
 
