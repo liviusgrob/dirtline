@@ -9,6 +9,11 @@
 - GitHub Pages einschalten (Settings → Pages → Source: GitHub Actions).
 - Bildrate auf dem Laptop messen (Taste F) und Fahrgefühl freigeben.
 
+## Vor Phase 2 zu erledigen
+
+- Der autonome Fahrer kommt ohne Stabilitätshilfe von der Strecke ab (`npm run sim`).
+- Plan der Rallycross-Strecke von oben zeigen und OK abwarten.
+
 ## Entscheidungen
 
 - **Platzhalter-Auto:** «Car Concept» von Khronos (Darmstadt Graphics Group, CC BY 4.0), ohne Logos. Es ist ein moderner Sportwagen und kein Rallycross-Auto. Es wird ersetzt, sobald die Sketchfab-Dateien da sind.

@@ -53,6 +53,24 @@ Die bisherige Version ist nur Referenz für Idee und Name: https://break-the-scr
 - Alle Fahrwerte liegen in einer Datei. Mit Taste T öffnet sich ein Menü, in dem ich sie live verstellen und exportieren kann.
 - Das Fahrgefühl kannst du selbst nicht beurteilen. Gib mir dafür den Link zum aktuellen Stand und höchstens fünf konkrete Fragen, auf die ich beim Testen achten soll.
 
+## Strecken
+
+Alle Längen in echtem Massstab, 1 Einheit = 1 Meter. Phase 1 bleibt beim 330-m-Teststück.
+
+| Strecke | Phase | Länge | Rennen |
+|---|---|---|---|
+| Rallycross | 2 | 1,2 km plus Joker Lap, die 30 bis 60 m länger ist | 6 Runden |
+| Wüste | 5 | 6 bis 8 km | 2 bis 3 Runden |
+| Küste mit GT-Autos | 5 | 5 bis 6 km | 3 Runden |
+| Nachtrennen | 5 | etwa 5 km | 3 Runden |
+
+Rallycross im Detail: etwa 60 % Schotter und 40 % Asphalt, Startgerade, 6 bis 8 Kurven, zwei Sprünge, 12 bis 16 m breit.
+
+- Eigene Layouts, inspiriert von echten Strecken, aber keine Kopien und keine echten Namen.
+- Kurvenradien, Höhenunterschiede, Auslaufzonen und Fahrzeuggrössen sind realistisch.
+- Zeig mir vor dem Bau jeder Strecke einen Plan von oben mit Länge, Kurven, Höhenprofil und erwarteter Rundenzeit. Baue erst nach meinem OK.
+- Teile lange Strecken in Abschnitte mit LOD und lade sie nach, damit die Bildrate stabil bleibt.
+
 ## Phase 0: Assets und Look
 
 Noch kein Spielcode. Liefere mir:
@@ -87,7 +105,9 @@ Ein Auto auf etwa 300 Metern Schotterstrecke mit einer Kurve und einer Kuppe. Ic
 
 ## Phase 2: Das Rennen
 
-Acht Fahrer, eine ganze Strecke, drei Runden. Ich fahre gegen die KI mit drei Schwierigkeitsgraden, dazu Zeitmessung, Bestzeit und Geist der besten Runde.
+Vorher behoben: Ohne Stabilitätshilfe kommt der autonome Fahrer nicht mehr von der Strecke ab.
+
+Acht Fahrer, eine ganze Strecke, sechs Runden. Ich fahre gegen die KI mit drei Schwierigkeitsgraden, dazu Zeitmessung, Bestzeit und Geist der besten Runde.
 
 - Jeder Fahrer hat eine Ideallinie, Bremspunkte und einen erkennbaren Charakter: aggressiv, sauber, fehleranfällig, stark am Start.
 - Überholen entsteht durch Windschatten, spätes Bremsen und Fehler, nicht durch seitliches Verschieben.
@@ -126,7 +146,7 @@ Beim Fahren gibt es Verfolger-, Motorhauben- und Cockpitkamera ohne automatische
 
 ## Phase 5: Weitere Strecken
 
-Erst jetzt, eine nach der anderen: Wüste, Küste mit GT-Autos, Nachtrennen. Jede bekommt eigenes Licht, eigene Umgebung und eigene Fahrzeugklasse und muss alle Kriterien der Phasen 1 bis 4 erfüllen. Auf Asphalt gibt es Reifenrauch statt Schotterstaub.
+Erst jetzt, eine nach der anderen: Wüste, Küste mit GT-Autos, Nachtrennen (Längen und Vorgaben unter «Strecken»). Jede bekommt eigenes Licht, eigene Umgebung und eigene Fahrzeugklasse und muss alle Kriterien der Phasen 1 bis 4 erfüllen. Auf Asphalt gibt es Reifenrauch statt Schotterstaub.
 
 Dazu kommt eine kleine Meisterschaft über alle Strecken mit Punkten. Neue Autos werden durch Erfolge freigeschaltet.
 
