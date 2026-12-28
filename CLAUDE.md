@@ -1,6 +1,11 @@
 # Auftrag: DIRTLINE neu aufbauen
 
-Baue ein Browser-Rennspiel zum Zuschauen: Acht autonome Fahrer fahren ein Rennen, gezeigt wie eine echte TV-Übertragung. Der Zuschauer steuert kein Auto und bewegt keine Kamera mit der Maus. Er darf Kamera, Fahrer und Strecke per Knopf wählen. Die Texte im Spiel sind auf Englisch, mit mir schreibst du auf Deutsch.
+Baue ein spielbares Rallycross-Rennspiel für den Browser mit zwei Modi. Die Texte im Spiel sind auf Englisch, mit mir schreibst du auf Deutsch.
+
+- **Race:** Ich fahre gegen sieben KI-Fahrer.
+- **Watch:** Acht KI-Fahrer mit TV-Regie, gezeigt wie eine echte TV-Übertragung. Der Zuschauer darf Kamera, Fahrer und Strecke per Knopf wählen.
+
+In keinem Modus gibt es eine Maussteuerung.
 
 **Ziel:** Wer die Seite öffnet, soll in den ersten 10 Sekunden denken, er schaue eine Rallycross-Übertragung, und das Rennen zu Ende schauen wollen.
 
@@ -33,6 +38,21 @@ Die bisherige Version ist nur Referenz für Idee und Name: https://break-the-scr
 - Modelle als GLB mit Meshopt, Texturen als KTX2, dazu LODs und Instancing für Vegetation.
 - Gleicher Seed ergibt das gleiche Rennen.
 
+## Steuerung
+
+- Tastatur: WASD oder Pfeiltasten, Leertaste für Handbremse, C für Kamera, R für Zurücksetzen, Esc für Pause
+- Gamepad: analoges Lenken, Gas und Bremse, Vibration bei Aufprall
+- Handy: Touch-Steuerung, erst in Phase 4
+- Taste F: Bildraten-Anzeige. Taste T: Fahrwerte-Menü.
+
+## Fahrgefühl
+
+- Zugänglich, aber mit echtem Gewicht: Driften auf Schotter, Handbremse für enge Kurven, spürbare Sprünge
+- Lenkhilfe und Stabilitätshilfe sind abschaltbar
+- Spieler und KI nutzen dieselbe Fahrphysik. Die KI bekommt keinen heimlichen Tempobonus.
+- Alle Fahrwerte liegen in einer Datei. Mit Taste T öffnet sich ein Menü, in dem ich sie live verstellen und exportieren kann.
+- Das Fahrgefühl kannst du selbst nicht beurteilen. Gib mir dafür den Link zum aktuellen Stand und höchstens fünf konkrete Fragen, auf die ich beim Testen achten soll.
+
 ## Phase 0: Assets und Look
 
 Noch kein Spielcode. Liefere mir:
@@ -52,7 +72,7 @@ Regeln für Assets:
 
 ## Phase 1: Ein Auto, ein Streckenabschnitt
 
-Ein Auto fährt autonom etwa 300 Meter Schotterstrecke mit einer Kurve und einer Kuppe. Hier entsteht die Qualität, die später überall gilt.
+Ein Auto auf etwa 300 Metern Schotterstrecke mit einer Kurve und einer Kuppe. Ich kann es selbst fahren, und es fährt auch autonom. Hier entsteht die Qualität, die später überall gilt.
 
 - Licht: HDRI, tiefe Sonne, weiche Schatten in Kaskaden, passende Belichtung, ACES
 - Strecke: Spurrillen, lose Steine am Rand, weicher Übergang ins Gelände, keine sichtbare Kachelung
@@ -63,24 +83,27 @@ Ein Auto fährt autonom etwa 300 Meter Schotterstrecke mit einer Kurve und einer
 - Screenshots aus Verfolger-, Onboard- und Streckenkamera nebeneinander wie Standbilder aus demselben Spiel aussehen
 - die Onboard-Kamera bei jedem Automodell freie Sicht hat und nie in der Karosserie steckt
 - es auf meinem Laptop (AMD Radeon 860M, 1080p) in der Standardeinstellung mit 60 fps läuft, von mir gemessen
+- ich das Fahrgefühl freigegeben habe
 
 ## Phase 2: Das Rennen
 
-Acht Fahrer, eine ganze Strecke, drei Runden.
+Acht Fahrer, eine ganze Strecke, drei Runden. Ich fahre gegen die KI mit drei Schwierigkeitsgraden, dazu Zeitmessung, Bestzeit und Geist der besten Runde.
 
 - Jeder Fahrer hat eine Ideallinie, Bremspunkte und einen erkennbaren Charakter: aggressiv, sauber, fehleranfällig, stark am Start.
 - Überholen entsteht durch Windschatten, spätes Bremsen und Fehler, nicht durch seitliches Verschieben.
 - Fahrer verbremsen sich, driften, drehen sich und können ausfallen. Schäden sind am Auto sichtbar und beeinflussen das Fahren.
 - Rallycross-Regel «Joker Lap»: Jeder fährt einmal pro Rennen eine längere Zusatzschlaufe. Das schafft Strategie und Positionswechsel.
 
-**Fertig, wenn** `npm run sim` über 200 Rennen zeigt:
+**Fertig, wenn** `npm run sim` über 200 reine KI-Rennen zeigt:
 - kein Fahrer gewinnt mehr als 30 Prozent, jeder gewinnt mindestens einmal
 - im Schnitt mindestens zwei Führungswechsel pro Rennen
 - höchstens acht Kontakte pro Rennen, davon höchstens zwei schwere
 - in mindestens 30 Prozent der Rennen fällt jemand aus
 - der Abstand zwischen Platz 1 und 2 im Ziel liegt meistens unter zwei Sekunden
 
-## Phase 3: TV-Regie
+## Phase 3: Kameras und TV-Regie
+
+Beim Fahren gibt es Verfolger-, Motorhauben- und Cockpitkamera ohne automatische Schnitte. Die TV-Regie läuft im Watch-Modus und in der Wiederholung nach dem Rennen.
 
 - Kameras: fest montierte Streckenkameras mit Zoom und Schwenk, Verfolger, Onboard, Helikopter, tiefe Kurvenkamera, Zielkamera
 - Die Regie erkennt Zweikämpfe und schneidet **vor** dem Überholmanöver hin, nicht danach.
@@ -93,16 +116,19 @@ Acht Fahrer, eine ganze Strecke, drei Runden.
 
 ## Phase 4: Ton und Oberfläche
 
+- Hauptmenü, Auto- und Streckenwahl, Ergebnisbildschirm und sofortiger Neustart
 - Motor pro Auto passend zu Drehzahl und Last, Schotter, Reifen, Aufprall, Publikum, Doppler-Effekt bei Vorbeifahrten. Start stumm mit gut sichtbarem Ton-Knopf.
 - Das Rennen füllt den ganzen Bildschirm. Einblendungen wie im Fernsehen: schmaler Turm mit den Positionen, Runde, Zweikampf-Abstand.
 - Keine Dashboard-Seitenleiste, keine Karten, kein Dauer-Popup bei jedem Kontakt.
-- Auf dem Handy im Hoch- und Querformat bedienbar.
+- Auf dem Handy im Hoch- und Querformat bedienbar, mit Touch-Steuerung zum Fahren.
 
 **Fertig, wenn:** Screenshots bei 1920 × 1080, 390 × 844 und 844 × 390 nichts Wichtiges verdecken.
 
 ## Phase 5: Weitere Strecken
 
 Erst jetzt, eine nach der anderen: Wüste, Küste mit GT-Autos, Nachtrennen. Jede bekommt eigenes Licht, eigene Umgebung und eigene Fahrzeugklasse und muss alle Kriterien der Phasen 1 bis 4 erfüllen. Auf Asphalt gibt es Reifenrauch statt Schotterstaub.
+
+Dazu kommt eine kleine Meisterschaft über alle Strecken mit Punkten. Neue Autos werden durch Erfolge freigeschaltet.
 
 ## Rendering-Techniken: wo sie hingehören
 
@@ -121,8 +147,6 @@ Erst jetzt, eine nach der anderen: Wüste, Küste mit GT-Autos, Nachtrennen. Jed
 
 Eine Technik kommt nur hinein, wenn man sie im Screenshot sieht und sie das Bild verbessert.
 
-## Beginne jetzt
+## Pflege
 
-Speichere diesen Auftrag zuerst unverändert als `CLAUDE.md` im Repository, damit er in jeder neuen Sitzung gilt. Führe daneben `STATUS.md` mit aktueller Phase, offenen Punkten und Entscheidungen.
-
-Starte dann mit Phase 0. Stell mir vorher höchstens drei Fragen, falls etwas Wichtiges unklar ist.
+Führe neben diesem Auftrag `STATUS.md` mit aktueller Phase, offenen Punkten und Entscheidungen. Stand dieses Auftrags: Planänderung «spielbares Rennspiel», Dezember 2026. Der ursprüngliche Wortlaut steht im ersten Commit.
