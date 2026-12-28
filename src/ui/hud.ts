@@ -1,9 +1,9 @@
-// Overlays: run timer, speed, hints, pause, F statistics, T tuning menu.
+// Overlays: pause, F statistics, T tuning menu.
 
 import { TUNING_ENTRIES, defaultTuning, type Tuning, type TuningKey } from '../sim/tuning.ts';
 import { CREDITS } from '../credits.ts';
 
-const el = <K extends keyof HTMLElementTagNameMap>(tag: K, cls = '', text = ''): HTMLElementTagNameMap[K] => {
+export const el = <K extends keyof HTMLElementTagNameMap>(tag: K, cls = '', text = ''): HTMLElementTagNameMap[K] => {
   const e = document.createElement(tag);
   if (cls) e.className = cls;
   if (text) e.textContent = text;
@@ -11,70 +11,6 @@ const el = <K extends keyof HTMLElementTagNameMap>(tag: K, cls = '', text = ''):
 };
 
 export const clock = (t: number | null): string => (t === null ? '–' : `${Math.floor(t / 60)}:${(t % 60).toFixed(2).padStart(5, '0')}`);
-
-export interface HudState {
-  speed: number;
-  gear: number;
-  rpm: number;
-  maxRpm: number;
-  time: number;
-  running: boolean;
-  last: number | null;
-  best: number | null;
-  auto: boolean;
-  camera: string;
-}
-
-export class Hud {
-  readonly root = el('div', 'hud');
-  private readonly time = el('div', 'time');
-  private readonly laps = el('div', 'laps');
-  private readonly speed = el('span', 'kmh');
-  private readonly gear = el('span', 'gear');
-  private readonly revs = el('i');
-  private readonly mode = el('div', 'mode');
-  private readonly hint = el('div', 'hint');
-  private readonly note = el('div', 'note');
-  private noteTimer = 0;
-
-  constructor(parent: HTMLElement) {
-    const bug = el('div', 'bug');
-    bug.append(el('b', '', 'DIRTLINE'), this.time, this.laps);
-    const gauge = el('div', 'gauge');
-    const bar = el('div', 'revs');
-    bar.append(this.revs);
-    const row = el('div', 'row');
-    row.append(this.gear, this.speed, el('small', '', 'km/h'));
-    gauge.append(row, bar);
-    this.hint.innerHTML = '<kbd>W A S D</kbd> drive <kbd>Space</kbd> handbrake <kbd>C</kbd> camera <kbd>R</kbd> reset <kbd>P</kbd> autopilot <kbd>Esc</kbd> pause';
-    this.root.append(bug, gauge, this.mode, this.hint, this.note);
-    parent.append(this.root);
-  }
-
-  update(s: HudState): void {
-    // Writing the same text again would still cost a new layout.
-    const set = (e: HTMLElement, text: string): void => { if (e.textContent !== text) e.textContent = text; };
-    set(this.time, clock(s.running ? s.time : (s.last ?? 0)));
-    this.time.classList.toggle('live', s.running);
-    set(this.laps, s.best === null ? '' : `BEST ${clock(s.best)}`);
-    set(this.speed, String(Math.round(Math.abs(s.speed) * 3.6)));
-    set(this.gear, s.gear < 0 ? 'R' : String(s.gear));
-    this.revs.style.transform = `scaleX(${Math.min(1, s.rpm / s.maxRpm).toFixed(3)})`;
-    this.revs.classList.toggle('red', s.rpm > s.maxRpm * 0.93);
-    set(this.mode, s.auto ? 'AUTOPILOT · press P to drive' : '');
-  }
-
-  hideHint(): void {
-    this.hint.classList.add('gone');
-  }
-
-  say(text: string): void {
-    this.note.textContent = text;
-    this.note.classList.add('on');
-    window.clearTimeout(this.noteTimer);
-    this.noteTimer = window.setTimeout(() => this.note.classList.remove('on'), 1600);
-  }
-}
 
 /** Key F: the numbers Livius sends back after testing. */
 export class Stats {
@@ -189,7 +125,7 @@ export interface PauseChoice { label: string; run: () => void; state?: () => str
 
 export class PauseMenu {
   open = false;
-  private readonly panel = el('div', 'pause');
+  readonly panel = el('div', 'pause');
   private readonly buttons: { b: HTMLButtonElement; c: PauseChoice }[] = [];
 
   constructor(parent: HTMLElement, choices: PauseChoice[]) {
@@ -209,9 +145,19 @@ export class PauseMenu {
       a.href = c.url;
       a.target = '_blank';
       a.rel = 'noreferrer';
-      p.append(a, ` – ${c.author}, ${c.license}${c.changes ? `. ${c.changes}` : ''}`);
+      const terms = el('a', '', c.license);
+      terms.href = c.license === 'CC0' ? 'https://creativecommons.org/publicdomain/zero/1.0/' : 'https://creativecommons.org/licenses/by/4.0/';
+      terms.target = '_blank';
+      terms.rel = 'noreferrer';
+      p.append(a, ` – ${c.author}, `, terms, c.changes ? `. ${c.changes}` : '');
       more.append(p);
     }
+    const software = el('a', '', 'Licences of the software');
+    software.href = `${import.meta.env.BASE_URL}licenses.txt`;
+    software.target = '_blank';
+    const last = el('p');
+    last.append(software);
+    more.append(last);
     this.panel.append(more);
     this.refresh();
     parent.append(this.panel);

@@ -6,7 +6,7 @@ import {
 } from 'three';
 import { mergeGeometries } from 'three/examples/jsm/utils/BufferGeometryUtils.js';
 import type { GLTF } from 'three/examples/jsm/loaders/GLTFLoader.js';
-import { GANTRY_HALF, type Item } from '../sim/layout.ts';
+import { gantryHalf, type Item } from '../sim/layout.ts';
 import { lerp } from '../sim/math.ts';
 import { makeRng } from '../sim/rng.ts';
 import type { Track } from '../sim/track.ts';
@@ -72,7 +72,8 @@ export class Props {
     this.tyres(lighting, fields, items, models.tyre);
     this.barriers(lighting, fields, items, models.barrier);
     this.boards(lighting, items);
-    this.gantries(lighting, items);
+    this.jokerSign(lighting, items);
+    this.gantries(track, lighting, items);
     this.tape(lighting, items);
     this.rocks(track, lighting, fields, models.rocks);
     this.stones(track, lighting, fields, models.stones, stoneDensity);
@@ -142,6 +143,45 @@ export class Props {
     this.solid(new Mesh(mergeGeometries(parts)!, lighting.setup(new MeshStandardMaterial({ map: boardsTexture(), vertexColors: true, roughness: 0.68 }), dusty(false))));
   }
 
+  /** Tells the drivers which way the longer lane goes. `n` = 1: it leaves to the left. */
+  private jokerSign(lighting: Lighting, items: Item[]): void {
+    const it = items.find((o) => o.type === 'joker');
+    if (!it) return;
+    const c = document.createElement('canvas');
+    c.width = 1024;
+    c.height = 400; // the lowest strip stays white, for the wood
+    const g = c.getContext('2d')!;
+    g.fillStyle = '#fff';
+    g.fillRect(0, 384, 1024, 16);
+    const half = (x: number, back: string, ink: string, text: string, left: boolean): void => {
+      g.fillStyle = back;
+      g.fillRect(x, 0, 512, 384);
+      g.fillStyle = ink;
+      g.textAlign = 'center';
+      g.textBaseline = 'middle';
+      g.font = 'italic 900 128px "Arial Black", Arial, sans-serif';
+      g.fillText(text, x + 256, 108, 470);
+      const u = left ? -1 : 1;
+      g.beginPath();
+      for (const [px, py] of [[-150, -26], [40, -26], [40, -78], [160, 0], [40, 78], [40, 26], [-150, 26]] as const) g.lineTo(x + 256 + u * px, 272 + py);
+      g.fill();
+    };
+    const first = it.n > 0;
+    half(first ? 0 : 512, '#f2b705', '#14181b', 'JOKER', first);
+    half(first ? 512 : 0, '#14303a', '#f3efe6', 'LAP', !first);
+    const map = new CanvasTexture(c);
+    map.colorSpace = SRGBColorSpace;
+    map.anisotropy = 4;
+    const at = (o: BufferGeometry): BufferGeometry => o.applyMatrix4(new Matrix4().compose(new Vector3(it.x, it.y, it.z), yawOf(it.yaw), new Vector3(1, 1, 1)));
+    const board = mergeGeometries([
+      tint(new PlaneGeometry(2.6, 0.975).translate(0, 1.6, 0.031), new Color(1, 1, 1), [0, 0.042, 1, 1]),
+      tint(new BoxGeometry(2.6, 0.975, 0.06).translate(0, 1.6, 0), new Color(0x9a948a), [0.5, 0.01, 0.51, 0.02]),
+      ...[-1.1, 1.1].map((x) => tint(new BoxGeometry(0.08, 2.1, 0.08).translate(x, 1.0, -0.07), new Color(0x6d5a44), [0.5, 0.01, 0.51, 0.02])),
+    ])!;
+    low(board);
+    this.solid(new Mesh(at(board), lighting.setup(new MeshStandardMaterial({ map, vertexColors: true, roughness: 0.6 }), dusty(false))));
+  }
+
   private solid(mesh: Mesh): void {
     castIn(mesh, [0, 1, 2]);
     mesh.receiveShadow = true;
@@ -149,7 +189,8 @@ export class Props {
     this.group.add(mesh);
   }
 
-  private gantries(lighting: Lighting, items: Item[]): void {
+  private gantries(track: Track, lighting: Lighting, items: Item[]): void {
+    const half = gantryHalf(track);
     const steel = lighting.setup(new MeshStandardMaterial({ color: 0x8d9194, roughness: 0.45, metalness: 0.75 }));
     for (const it of items) {
       if (it.type !== 'gantry') continue;
@@ -169,13 +210,13 @@ export class Props {
       const X = new Vector3(1, 0, 0), Z = new Vector3(0, 0, 1);
       const top = 5.0;
       for (const s of [-1, 1]) {
-        truss(new Vector3(s * GANTRY_HALF, -0.4, 0), new Vector3(s * GANTRY_HALF, top, 0), X, Z);
-        parts.push(new BoxGeometry(1.1, 0.35, 1.1).translate(s * GANTRY_HALF, 0.05, 0));
+        truss(new Vector3(s * half, -0.4, 0), new Vector3(s * half, top, 0), X, Z);
+        parts.push(new BoxGeometry(1.1, 0.35, 1.1).translate(s * half, 0.05, 0));
       }
-      truss(new Vector3(-GANTRY_HALF, top, 0), new Vector3(GANTRY_HALF, top, 0), UP, Z);
+      truss(new Vector3(-half, top, 0), new Vector3(half, top, 0), UP, Z);
       const frame = new Mesh(mergeGeometries(parts.map((p) => p.toNonIndexed()))!, steel);
-      const cloth = (): BufferGeometry => new PlaneGeometry(GANTRY_HALF * 2 - 0.6, 1.25);
-      const banner = new Mesh(mergeGeometries([cloth().rotateY(Math.PI).translate(0, top - 0.05, -0.25), cloth().translate(0, top - 0.05, 0.25)])!, lighting.setup(new MeshStandardMaterial({ map: gantryTexture(it.n === 0 ? 'START' : 'FINISH'), roughness: 0.7 })));
+      const cloth = (): BufferGeometry => new PlaneGeometry(half * 2 - 0.6, 1.25);
+      const banner = new Mesh(mergeGeometries([cloth().rotateY(Math.PI).translate(0, top - 0.05, -0.25), cloth().translate(0, top - 0.05, 0.25)])!, lighting.setup(new MeshStandardMaterial({ map: gantryTexture(it.n === 0 ? 'START' : track.closed ? 'WALDTAL' : 'FINISH'), roughness: 0.7 })));
       for (const o of [frame, banner]) {
         o.position.set(it.x, it.y, it.z);
         o.rotation.y = it.yaw;
@@ -230,7 +271,7 @@ export class Props {
     const mat = lighting.setup(new MeshStandardMaterial({ map: old.map, normalMap: old.normalMap, roughness: 0.95, color: 0xe8dcc8 }));
     const rnd = makeRng(55);
     const things: Thing[] = [];
-    for (let i = 0; i < 130; i++) {
+    for (let i = 0; i < (130 * track.length) / 330; i++) {
       const s = rnd() * track.length;
       const side = rnd() < 0.5 ? -1 : 1;
       const out = lerp(8, 44, rnd());
@@ -254,7 +295,7 @@ export class Props {
     const mat = lighting.setup(new MeshStandardMaterial({ map: old.map, roughness: 0.95 }));
     const rnd = makeRng(56);
     const things: Thing[] = [];
-    for (let i = 0; i < 30000 * density; i++) {
+    for (let i = 0; i < (30000 * density * track.length) / 330; i++) {
       const s = rnd() * track.length;
       const w = track.sample(track.width, s);
       const rim = rnd() < 0.72;
@@ -263,6 +304,8 @@ export class Props {
       if (!rim && Math.abs(d - track.sample(track.line, s)) < 1.7 && rnd() < 0.86) continue;
       const p = track.position(s, d);
       const at = track.locate(p.x, p.z);
+      // Tarmac is swept: only a few stones, and those along its edge.
+      if (at.edge < -0.7 && !at.joker && track.sample(track.tarmac, s) > 0.5) continue;
       const size = rim ? lerp(0.018, 0.13, rnd() ** 4.2) : lerp(0.012, 0.04, rnd() ** 2.5);
       const which = Math.floor(rnd() * src.length);
       const tilt = new Quaternion().setFromEuler(new Euler((rnd() - 0.5) * 0.9, rnd() * 6.28, (rnd() - 0.5) * 0.9));
@@ -280,7 +323,7 @@ const BOARDS: [string, string, string, string][] = [
   ['#14303a', '#f3efe6', 'NORDHANG', '900 100px "Arial Black", Arial, sans-serif'],
   ['#f3efe6', '#d9480f', 'Lindöl', 'italic 900 118px Georgia, serif'],
   ['#d9480f', '#fff6ea', 'KORVA TYRES', '900 82px "Arial Black", Arial, sans-serif'],
-  ['#f2b705', '#17181a', 'BRISK COFFEE', '900 78px "Arial Black", Arial, sans-serif'],
+  ['#f2b705', '#17181a', 'HELMRA COFFEE', '900 78px "Arial Black", Arial, sans-serif'],
   ['#f3efe6', '#1d5c3a', 'waldtal.', '900 112px "Trebuchet MS", Arial, sans-serif'],
 ];
 

@@ -13,7 +13,9 @@
     "plan": "node tools/plan-track.ts",
     "check:view": "node tools/check-view.mjs",
     "check:hitches": "node tools/check-hitches.mjs",
+    "check:dust": "node tools/check-dust.mjs",
     "check:budget": "node tools/check-budget.mjs",
+    "notices": "node tools/build-notices.mjs",
     "assets:catalog": "node tools/build-catalog.mjs"
   },
   "dependencies": {

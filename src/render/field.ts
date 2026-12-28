@@ -93,6 +93,13 @@ function send(p: Pack, count: number): void {
   }
 }
 
+/**
+ * How much closer a long lens brings things, 1 = the lens of the chase camera.
+ * A little less than it really does: the picture of a long lens is full of far
+ * things, all of them at full detail would break the budget.
+ */
+export const nearness = (camera: PerspectiveCamera): number => (Math.tan((camera.fov * Math.PI) / 360) / 0.577) ** 0.8;
+
 export class Field {
   readonly group = new Group();
   private readonly cells: Cell[] = [];
@@ -148,7 +155,7 @@ export class Field {
 
   /** `detail` stretches all distances; a long lens brings far things close. */
   update(camera: PerspectiveCamera, frustum: Frustum, detail: number): void {
-    const zoom = Math.tan((camera.fov * Math.PI) / 360) / 0.577 / detail;
+    const zoom = nearness(camera) / detail;
     const { x, y, z } = camera.position;
     let stale = false;
     for (const c of this.cells) {

@@ -6,7 +6,7 @@ import {
   PlaneGeometry, Quaternion, ShaderMaterial, Vector3, type PerspectiveCamera, type Texture,
 } from 'three';
 import type { GLTF } from 'three/examples/jsm/loaders/GLTFLoader.js';
-import type { CarState } from '../sim/car.ts';
+import type { CarState, Damage } from '../sim/car.ts';
 import { clamp, lerp, rotate, smoothstep, v3 } from '../sim/math.ts';
 import { makeRng, type Rng } from '../sim/rng.ts';
 import type { Track } from '../sim/track.ts';
@@ -16,9 +16,13 @@ import { hazeGlsl, type Lighting } from './lighting.ts';
 import { LOOK } from './look.ts';
 import { plain } from './plants.ts';
 
-interface Puff { x: number; y: number; z: number; vx: number; vy: number; vz: number; age: number; life: number; size: number; grow: number; alpha: number; turn: number; spin: number; seed: number; ground: number }
+export interface Puff { x: number; y: number; z: number; vx: number; vy: number; vz: number; age: number; life: number; size: number; grow: number; alpha: number; turn: number; spin: number; seed: number; ground: number; thin: number }
 interface Stone { x: number; y: number; z: number; vx: number; vy: number; vz: number; size: number; spin: number; axis: Vector3; life: number; rest: boolean }
 
+/** Dust between the lens and a car never swallows more than this share of the car. */
+const VEIL = 0.62;
+/** Seeds from here on are smoke: grey instead of ochre. */
+const SMOKE = 1;
 const WIND = { x: 1.1, z: 0.45 };
 /** Tyre marks per wheel and per car. */
 const MARKS = [900, 620, 420] as const;
@@ -29,7 +33,8 @@ export class Effects {
   readonly group = new Group();
   private readonly rnd: Rng;
   private readonly track: Track;
-  private readonly puffs: Puff[] = [];
+  /** Open for `npm run check:dust`. */
+  readonly puffs: Puff[] = [];
   private readonly maxPuffs: number;
   private readonly stones: Stone[] = [];
   private readonly maxStones = 220;
@@ -110,7 +115,8 @@ export class Effects {
           float hg = (1.0 - g * g) / pow(1.0 + g * g - 2.0 * g * c, 1.5) * 0.25;
           float thin = 1.0 - 0.55 * body * vLook.x;
           vec3 light = uSunColor * (0.05 + 0.075 * ndl + 0.125 * hg * thin) + uAmbient * (0.75 + 0.25 * nrm.y);
-          vec3 col = uDust * light;
+          bool smoke = vLook.z >= 1.0;
+          vec3 col = (smoke ? vec3(0.62, 0.61, 0.60) : uDust) * light;
           float d = distance(cameraPosition, vPos);
           col = mix(col, hazeColor(-view), hazeAmount(d));
           gl_FragColor = vec4(col, a);
@@ -159,7 +165,10 @@ export class Effects {
             float across = abs(vMark.y);
             float n = texture2D(tN, vMw.xz * 0.055).r * 0.5 + texture2D(tN, vMw.xz * 0.021).g * 0.5;
             float ridge = 0.72 + 0.28 * sin(across * 14.0);
-            diffuseColor.a *= vMark.x * (1.0 - smoothstep(0.62, 1.0, across + (n - 0.5) * 0.5)) * ridge * smoothstep(0.1, 0.55, n + vMark.x * 0.35);`)
+            float wet = 1.0 - smoothstep(-0.02, 0.0, vMark.x);
+            diffuseColor.rgb = mix(diffuseColor.rgb, vec3(0.018), wet); // rubber on tarmac
+            float force = abs(vMark.x);
+            diffuseColor.a *= force * (1.0 - smoothstep(0.62, 1.0, across + (n - 0.5) * 0.5)) * ridge * smoothstep(0.1, 0.55, n + force * 0.35);`)
           .replace('#include <normal_fragment_begin>', 'vec3 normal = normalize(vNormal); vec3 nonPerturbedNormal = normal;');
       },
     });
@@ -183,9 +192,21 @@ export class Effects {
   }
 
   /** One fixed step, after the cars have moved. */
-  step(cars: CarState[], tyreWidth: number, dt: number): void {
-    cars.forEach((c, i) => this.raise(c, this.trails[i]!, i, tyreWidth, dt));
+  step(cars: CarState[], tyreWidth: number, dt: number, damage: Damage[] = []): void {
+    cars.forEach((c, i) => { this.raise(c, this.trails[i]!, i, tyreWidth, dt); if ((damage[i]?.engine ?? 0) > 0.25) this.steam(c, damage[i]!.engine, dt); });
     this.move(dt);
+  }
+
+  /** A broken engine trails smoke. */
+  private steam(car: CarState, engine: number, dt: number): void {
+    const { rnd } = this;
+    if (rnd() > (6 + 16 * engine) * dt) return;
+    const at = rotate(car.rotation, v3((rnd() - 0.5) * 0.7, 0.85, 1.5));
+    this.puffs.push({
+      x: car.position.x + at.x, y: car.position.y + at.y, z: car.position.z + at.z, vx: car.velocity.x * 0.35 + rnd() - 0.5, vy: 0.9 + rnd() * 0.8, vz: car.velocity.z * 0.35 + rnd() - 0.5,
+      age: 0, life: 1.6 + rnd() * 2, size: 0.25 + rnd() * 0.2, grow: 1.1 + rnd(), alpha: 0.1 + 0.2 * engine, turn: rnd() * 6.28, spin: rnd() - 0.5, seed: SMOKE + rnd(), ground: car.position.y - 1, thin: 1,
+    });
+    if (this.puffs.length > this.maxPuffs) this.puffs.shift();
   }
 
   private raise(car: CarState, trail: Trail, index: number, tyreWidth: number, dt: number): void {
@@ -197,11 +218,13 @@ export class Effects {
       if (!w.contact) { trail.last[i] = null; return; }
       const slip = Math.hypot(w.slipLong, w.slipSide);
       const soil = w.surface === 'gravel' ? 1 : w.surface === 'loose' ? 1.45 : w.surface === 'grass' ? 0.3 : 0.05;
+      const hard = w.surface === 'asphalt';
       const load = clamp(w.load / 3200, 0.2, 2.2);
       const front = i < 2;
 
       // Dust grows with sliding, and a little with plain rolling speed.
-      const rate = soil * Math.min(load, 1.6) * (front ? 0.55 : 1) * (1.05 * speed * smoothstep(3, 22, speed) + 7.0 * Math.min(slip, 11));
+      // On tarmac only sliding tyres smoke.
+      const rate = hard ? 5 * Math.min(load, 1.6) * Math.max(0, Math.min(slip, 12) - 3.5) : soil * Math.min(load, 1.6) * (front ? 0.55 : 1) * (1.05 * speed * smoothstep(3, 22, speed) + 7.0 * Math.min(slip, 11));
       trail.carry[i]! += rate * dt * (this.maxPuffs / 1100) * this.share;
       while (trail.carry[i]! >= 1) {
         trail.carry[i]! -= 1;
@@ -215,7 +238,7 @@ export class Effects {
           vy: 0.5 + rnd() * 1.25 + 0.9 * strong,
           vz: car.velocity.z * 0.26 - fwd.z * throwBack + left.z * w.slipSide * 0.22 + (rnd() - 0.5) * 1.9,
           age: 0, life: lerp(1.7, 4.6, rnd()) * lerp(0.75, 1.25, strong), size: (0.42 + rnd() * 0.4) * lerp(1.25, 1, this.share), grow: lerp(1.3, 2.7, rnd()) * (0.7 + 0.6 * strong),
-          alpha: clamp(0.09 + 0.24 * strong + 0.05 * smoothstep(8, 28, speed), 0, 0.4) * lerp(1.3, 1, this.share) * (0.65 + 0.5 * rnd()) * Math.min(1, soil + 0.25), turn: rnd() * 6.28, spin: (rnd() - 0.5) * 0.7, seed: rnd(), ground: w.contactPoint.y,
+          alpha: clamp(0.09 + 0.24 * strong + 0.05 * smoothstep(8, 28, speed), 0, 0.4) * lerp(1.3, 1, this.share) * (0.65 + 0.5 * rnd()) * Math.min(1, soil + (hard ? 0.55 : 0.25)), turn: rnd() * 6.28, spin: (rnd() - 0.5) * 0.7, seed: (hard ? SMOKE : 0) + rnd() * 0.99, ground: w.contactPoint.y, thin: 1,
         });
       }
 
@@ -237,7 +260,7 @@ export class Effects {
         s.life = 2.6;
         s.rest = false;
       }
-      this.mark(trail, index, i, w.contactPoint, clamp((slip - 0.7) / 6, 0, 1) * 0.72 + (w.surface === 'grass' ? 0.25 : 0.1), tyreWidth);
+      this.mark(trail, index, i, w.contactPoint, hard ? -clamp((slip - 1.6) / 6, 0, 1) * 0.8 : clamp((slip - 0.7) / 6, 0, 1) * 0.72 + (w.surface === 'grass' ? 0.25 : 0.1), tyreWidth);
     });
   }
 
@@ -308,10 +331,49 @@ export class Effects {
     this.fresh.push(n);
   }
 
+  private opacity(p: Puff): number {
+    const t = p.age / p.life;
+    return p.alpha * smoothstep(0, 0.05, t) * (1 - t) ** 1.45;
+  }
+
+  /**
+   * Thins out the dust between the lens and each car, so that a car in front
+   * stays readable. The cloud behind and beside the cars keeps its full body.
+   */
+  private reveal(c: Vector3, cars: CarState[]): void {
+    const { puffs } = this;
+    for (const p of puffs) p.thin = Math.min(1, p.thin + 0.05);
+    for (const car of cars) {
+      for (const along of BODY) {
+        const at = rotate(car.rotation, v3(0, 0.6, along));
+        const dx = car.position.x + at.x - c.x, dy = car.position.y + at.y - c.y, dz = car.position.z + at.z - c.z;
+        const l = Math.hypot(dx, dy, dz);
+        if (l > 90 || l < 1) continue;
+        between.length = 0;
+        let clear = 0;
+        for (const p of puffs) {
+          const ox = p.x - c.x, oy = p.y + p.size * 0.22 - c.y, oz = p.z - c.z;
+          const way = (ox * dx + oy * dy + oz * dz) / l;
+          if (way < 0.3 || way > l - 0.4) continue;
+          const r = Math.sqrt(Math.max(0, ox * ox + oy * oy + oz * oz - way * way)) / p.size;
+          if (r >= 1) continue;
+          const body = 1 - smoothstep(0.15, 1, r);
+          const a = this.opacity(p) * body * body;
+          if (a < 0.002) continue;
+          clear += Math.log(1 - Math.min(a, 0.95));
+          between.push(p);
+        }
+        const most = Math.log(1 - VEIL);
+        if (clear < most) for (const p of between) p.thin = Math.min(p.thin, most / clear);
+      }
+    }
+  }
+
   /** Uploads the current state. Dust is sorted from far to near. */
-  render(camera: PerspectiveCamera): void {
+  render(camera: PerspectiveCamera, cars: CarState[]): void {
     const c = camera.position;
     const { order, puffs } = this;
+    this.reveal(c, cars);
     while (order.length < puffs.length) order.push({ p: puffs[0]!, d: 0 });
     order.length = puffs.length;
     for (let i = 0; i < puffs.length; i++) {
@@ -322,10 +384,8 @@ export class Effects {
     order.sort((a, b) => b.d - a.d);
     for (let i = 0; i < order.length; i++) {
       const p = order[i]!.p;
-      const t = p.age / p.life;
-      const fade = smoothstep(0, 0.05, t) * (1 - t) ** 1.45;
       this.place.setXYZW(i, p.x, p.y + p.size * 0.22, p.z, p.size * 2);
-      this.look.setXYZW(i, p.alpha * fade, p.turn, p.seed, p.ground);
+      this.look.setXYZW(i, this.opacity(p) * p.thin, p.turn, p.seed, p.ground);
     }
     this.dust.geometry.instanceCount = order.length;
     this.dust.visible = order.length > 0;
@@ -362,6 +422,9 @@ export class Effects {
   }
 }
 
+const between: Puff[] = [];
+/** Points along a car that have to stay visible. */
+const BODY = [-1.7, 0, 1.7];
 const matrix = new Matrix4(), turn = new Quaternion(), where = new Vector3(), big = new Vector3();
 
 function upload(a: BufferAttribute, from: number, count: number): void {

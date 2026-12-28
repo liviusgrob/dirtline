@@ -1,26 +1,24 @@
-// Free view for the cameras in the car: 105 rays per camera against every
-// visible triangle of the body. Run after `npm run build`: node tools/check-view.mjs
-import { spawn } from 'node:child_process';
-import { createRequire } from 'node:module';
+// Free view for the cameras in the car: 105 rays per camera and model against
+// every visible triangle of the body. Run after `npm run build`: node tools/check-view.mjs
+import { launch, serve } from './chrome.mjs';
 
-const { chromium } = createRequire(import.meta.url)('playwright');
 const port = 4187;
-const server = spawn(process.execPath, ['node_modules/vite/bin/vite.js', 'preview', '--port', String(port), '--strictPort', '--bypass-lock'], { stdio: 'ignore', cwd: new URL('..', import.meta.url).pathname });
+const server = await serve(port);
 let blocked = 0;
 try {
-  for (let i = 0; i < 60; i++) { try { await fetch(`http://localhost:${port}/`); break; } catch { await new Promise((r) => setTimeout(r, 250)); } }
-  const browser = await chromium.launch({ args: ['--use-angle=swiftshader', '--enable-unsafe-swiftshader', '--ignore-gpu-blocklist'] });
+  const browser = await launch();
   const page = await browser.newPage({ viewport: { width: 320, height: 180 } });
   await page.goto(`http://localhost:${port}/?shot=1&t=0.1&cam=hood&q=low`);
   await page.waitForFunction(() => document.title === 'shot ready', null, { timeout: 90000 });
   const result = await page.evaluate(() => {
-    const { fleet, hero, camera } = window.dirtline;
+    const { fleet, camera } = window.dirtline;
     const V = camera.position.constructor;
     const out = {};
-    for (const mount of ['hood', 'cockpit']) {
-      const o = hero.mounts[mount];
+    const models = fleet.cars.filter((c, i) => fleet.cars.findIndex((o) => o.spec === c.spec) === i);
+    for (const car of models) for (const mount of ['hood', 'cockpit']) {
+      const o = car.mounts[mount];
       const tris = [];
-      for (const { geometry, matrix, names } of fleet.parts) {
+      for (const { geometry, matrix, names } of fleet.parts(car)) {
         const p = geometry.getAttribute('position'), ix = geometry.index, kind = geometry.getAttribute('aSurf');
         for (const { name, start, count } of names) for (let i = start; i < start + count; i += 3) {
           // The driver is not drawn from the inside.
@@ -45,10 +43,11 @@ try {
           break;
         }
       }
-      out[mount] = { rays, hits };
+      out[`${car.spec.name}, ${mount}`] = { rays, hits };
     }
     return out;
   });
+  if (Object.keys(result).length < 4) throw new Error('expected two models with two cameras each');
   for (const [mount, { rays, hits }] of Object.entries(result)) {
     const n = Object.values(hits).reduce((a, b) => a + b, 0);
     blocked += n;

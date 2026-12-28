@@ -1,0 +1,33 @@
+50 of 200
+100 of 200
+150 of 200
+200 of 200
+
+200 races, hard, 519 s
+┌─────────┬───────────────────┬──────────────────────────────┬──────┬────────┬─────────┬────────────┬─────┐
+│ (index) │ driver            │ style                        │ wins │ wins % │ podiums │ mean place │ out │
+├─────────┼───────────────────┼──────────────────────────────┼──────┼────────┼─────────┼────────────┼─────┤
+│ 0       │ 'Mira Falk'       │ 'Clean and quick'            │ 21   │ 10.5   │ 74      │ 4.4        │ 9   │
+│ 1       │ 'Jonas Brandt'    │ 'Brakes last'                │ 23   │ 11.5   │ 68      │ 4.7        │ 12  │
+│ 2       │ 'Lena Okafor'     │ 'Rocket at the start'        │ 37   │ 18.5   │ 96      │ 4.1        │ 13  │
+│ 3       │ 'Theo Lindqvist'  │ 'Never makes a mistake'      │ 7    │ 3.5    │ 44      │ 5.1        │ 16  │
+│ 4       │ 'Sofia Marchetti' │ 'Flat out or in the tyres'   │ 15   │ 7.5    │ 70      │ 4.5        │ 21  │
+│ 5       │ 'Emil Hartwig'    │ 'Waits for the right moment' │ 19   │ 9.5    │ 70      │ 4.6        │ 14  │
+│ 6       │ 'Nora Castell'    │ 'Fights for every metre'     │ 40   │ 20     │ 98      │ 4.1        │ 13  │
+│ 7       │ 'Viktor Sandahl'  │ 'Fast, but fragile nerves'   │ 38   │ 19     │ 80      │ 4.4        │ 23  │
+└─────────┴───────────────────┴──────────────────────────────┴──────┴────────┴─────────┴────────────┴─────┘
+┌─────────┬─────────────────────────────────────┬───────────────────────┬───────┐
+│ (index) │ goal                                │ value                 │ ok    │
+├─────────┼─────────────────────────────────────┼───────────────────────┼───────┤
+│ 0       │ 'no driver wins more than 30 %'     │ '20.0 %'              │ 'yes' │
+│ 1       │ 'every driver wins at least once'   │ '7 wins at least'     │ 'yes' │
+│ 2       │ '2 or more lead changes per race'   │ '3.3'                 │ 'yes' │
+│ 3       │ '8 or fewer contacts per race'      │ '2.7'                 │ 'yes' │
+│ 4       │ '2 or fewer heavy contacts'         │ '0.65'                │ 'yes' │
+│ 5       │ 'a retirement in 30 % of the races' │ '49 %'                │ 'yes' │
+│ 6       │ 'first to second mostly under 2 s'  │ '59 %, median 1.70 s' │ 'yes' │
+└─────────┴─────────────────────────────────────┴───────────────────────┴───────┘
+per race: 15.5 places won in a fight, 4.7 after a mistake, 9.6 by the joker lane; 4.7 mistakes, 0.5 spins, 0.60 retirements; length 307 s, best lap 48.98 s
+races with 8 or fewer contacts 100 %, with 2 or fewer heavy ones 94 %
+most in one race: 9 contacts, 5 heavy, 3 retirements; unfinished 0; joker missing 0
+retirements { 'Accident damage': 41, Engine: 62, Stuck: 2, 'Rolled over': 16 }  jokers per lap [ 158, 643, 109, 73, 267, 228 ]

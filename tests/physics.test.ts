@@ -1,5 +1,6 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
+import { CARS, CAR_IDS } from '../src/cars/index.ts';
 import type { CarInput } from '../src/sim/car.ts';
 import { rotate, v3, wrapAngle } from '../src/sim/math.ts';
 import { DT, initPhysics, Sim } from '../src/sim/sim.ts';
@@ -119,9 +120,10 @@ test('recover puts the car back on the track, upright', () => {
   assert.ok(rotate(sim.car.state.rotation, v3(0, 1, 0)).y > 0.97);
 });
 
-test('the autonomous driver stays on the track with every mix of driving aids and grip', () => {
+for (const model of CAR_IDS) test(`${model}: the autonomous driver keeps all wheels on the track with every mix of driving aids and grip`, () => {
+  const outer = CARS[model].halfTrack + CARS[model].wheelWidth / 2;
   for (const gripGravel of [0.74, 0.86, 0.98]) for (const steering of [true, false]) for (const stability of [true, false]) {
-    const sim = new Sim({ track, tuning: { ...defaultTuning(), gripGravel }, assists: { steering, stability } });
+    const sim = new Sim({ track, tuning: { ...defaultTuning(), gripGravel }, assists: { steering, stability }, models: [model] });
     let worst = -Infinity;
     for (let i = 0; i < 30 / DT && sim.lastRun === null; i++) {
       sim.step(sim.autoInput());
@@ -129,6 +131,6 @@ test('the autonomous driver stays on the track with every mix of driving aids an
     }
     const label = `grip ${gripGravel}, steering help ${steering}, stability ${stability}`;
     assert.ok(sim.lastRun !== null, `${label}: no finish`);
-    assert.ok(worst < -0.9, `${label}: ${(-worst).toFixed(2)} m to the edge`);
+    assert.ok(worst < -outer, `${label}: ${(-worst - outer).toFixed(2)} m between tyre and edge`);
   }
 });

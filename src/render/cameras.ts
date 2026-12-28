@@ -11,16 +11,29 @@ export const CAMERAS = ['chase', 'hood', 'cockpit', 'track'] as const;
 export type CameraName = (typeof CAMERAS)[number];
 export const CAMERA_LABEL: Record<CameraName, string> = { chase: 'Chase', hood: 'Hood', cockpit: 'Onboard', track: 'Trackside' };
 
-interface Spot { from: number; to: number; s: number; d: number; h: number; wide: number }
+/** `from` = where its stretch begins, `d` = metres from the middle of the road (positive = left), `wide` = metres of scene kept in the frame. */
+export interface Spot { from: number; s: number; d: number; h: number; wide: number }
 
-/** Fixed cameras beside the track. `wide` = metres of scene kept in the frame. */
+/** Fixed cameras around the circuit, each a good look at the next stretch. */
 const SPOTS: Spot[] = [
-  { from: -10, to: 44, s: 40, d: 9.2, h: 1.0, wide: 8.5 },
-  { from: 44, to: 100, s: 88, d: 8.6, h: 0.75, wide: 9.5 },
-  { from: 100, to: 150, s: 139, d: 17.5, h: 2.6, wide: 11 },
-  { from: 150, to: 214, s: 193, d: -8.6, h: 0.9, wide: 9 },
-  { from: 214, to: 400, s: 224, d: 8.4, h: 1.15, wide: 10 },
+  { from: 52, s: 152, d: 12.5, h: 1.5, wide: 10 },      // braking for T1
+  { from: 142, s: 226, d: 18.5, h: 2.7, wide: 12 },     // out of T1
+  { from: 258, s: 322, d: -10.5, h: 1.3, wide: 10 },    // jump 1
+  { from: 332, s: 424, d: -18.5, h: 2.8, wide: 12 },    // T2
+  { from: 446, s: 528, d: -24, h: 5.5, wide: 13 },      // the long T3 from its middle, over the tyre wall
+  { from: 596, s: 662, d: 10.5, h: 1.3, wide: 10 },     // jump 2
+  { from: 672, s: 776, d: -18.5, h: 2.8, wide: 12 },    // T4
+  { from: 786, s: 858, d: -17, h: 3.4, wide: 15 },      // T5 and the joker lane
+  { from: 926, s: 1028, d: 11, h: 1.2, wide: 10 },      // the fast straight
+  { from: 1040, s: 1122, d: 18.5, h: 2.7, wide: 12 },   // T6
+  { from: 1132, s: 66, d: 13.5, h: 2.6, wide: 12 },     // out of T7 over the line
 ];
+
+/** Metres from a place to the nearest fixed camera: nothing tall may grow in front of a lens. */
+export function toLens(track: Track): (x: number, z: number) => number {
+  const at = SPOTS.map((p) => track.position(p.s, p.d));
+  return (x, z) => at.reduce((least, p) => Math.min(least, Math.hypot(p.x - x, p.z - z)), Infinity);
+}
 
 export class CameraRig {
   mode: CameraName = 'chase';
@@ -111,13 +124,15 @@ export class CameraRig {
   private trackside(pos: Vector3, state: CarState, speed: number, dt: number): void {
     const cam = this.camera;
     const s = this.track.locate(pos.x, pos.z).s;
-    const current = SPOTS[this.spot];
-    // Keep a camera a little past its zone, so it does not flip at the border.
-    if (!current || s < current.from - 4 || s > current.to + 4) {
-      const next = SPOTS.findIndex((p) => s >= p.from && s < p.to);
+    // Keep a camera a little past its stretch, so it does not flip at the border.
+    const into = (i: number): number => this.track.wrap(s - SPOTS[i]!.from);
+    const span = (i: number): number => this.track.wrap(SPOTS[(i + 1) % SPOTS.length]!.from - SPOTS[i]!.from);
+    const slack = 4;
+    if (this.spot < 0 || this.track.wrap(into(this.spot) + slack) > span(this.spot) + 2 * slack) {
+      const next = Math.max(0, SPOTS.findIndex((_, i) => into(i) < span(i)));
       if (next !== this.spot) { this.spot = next; this.cut = true; }
     }
-    const spot = SPOTS[this.spot] ?? SPOTS[0]!;
+    const spot = SPOTS[this.spot]!;
     const p = this.track.position(spot.s, spot.d);
     cam.position.set(p.x, this.track.height(p.x, p.z) + spot.h, p.z);
     // The operator follows with a lag and leads the car a little.
