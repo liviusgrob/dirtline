@@ -213,22 +213,25 @@ function groundMaterial(lighting: Lighting, a: Texture, b: Texture, noise: Textu
 
           // Two copies of each tile, one turned and scaled, mixed by slow noise:
           // the repeat of the texture is gone.
-          Soil soil(float layer, float size, vec2 p, vec2 dx, vec2 dy, float mixer) {
+          Soil soil(float layer, float size, vec2 p, vec2 dx, vec2 dy, float mixer, bool near) {
             vec2 uv = p / size;
             vec2 uv2 = TURN * p / (size * 1.37) + 0.37;
-            float m = smoothstep(0.35, 0.65, mixer);
-            vec4 a = vec4(0.0), b = vec4(0.0);
+            float m = smoothstep(0.43, 0.57, mixer);
+            // Far away the fine relief is smaller than a pixel.
+            vec4 a = vec4(0.0), b = near ? vec4(0.0) : vec4(0.5, 0.5, 0.9, 0.85);
             if (m < 0.99) {
               a += (1.0 - m) * textureGrad(tA, vec3(uv, layer), dx / size, dy / size);
-              b += (1.0 - m) * textureGrad(tB, vec3(uv, layer), dx / size, dy / size);
+              if (near) b += (1.0 - m) * textureGrad(tB, vec3(uv, layer), dx / size, dy / size);
             }
             if (m > 0.01) {
               vec2 gx = TURN * dx / (size * 1.37), gy = TURN * dy / (size * 1.37);
               a += m * textureGrad(tA, vec3(uv2, layer), gx, gy);
-              vec4 t = textureGrad(tB, vec3(uv2, layer), gx, gy);
-              vec2 q = (vec2(t.x, 1.0 - t.y) * 2.0 - 1.0) * TURN;
-              t.xy = vec2(q.x, -q.y) * 0.5 + 0.5;
-              b += m * t;
+              if (near) {
+                vec4 t = textureGrad(tB, vec3(uv2, layer), gx, gy);
+                vec2 q = (vec2(t.x, 1.0 - t.y) * 2.0 - 1.0) * TURN;
+                t.xy = vec2(q.x, -q.y) * 0.5 + 0.5;
+                b += m * t;
+              }
             }
             return Soil(a.rgb, a.a, b.xy * 2.0 - 1.0, b.z, b.w);
           }
@@ -263,14 +266,18 @@ function groundMaterial(lighting: Lighting, a: Texture, b: Texture, noise: Textu
             float sizes[6] = float[6](2.48, 3.2, 1.7, 1.5, 2.0, 2.0);
             Soil s[6];
             float top = 0.0;
+            // A layer far below the strongest one cannot show, not even with its highest stones.
+            float least = max(0.02, max(max(max(w[0], w[1]), max(w[2], w[3])), max(w[4], w[5])) - 0.5);
+            // Size of a pixel on the ground, so that a zoomed camera keeps the relief.
+            bool near = max(dot(dx, dx), dot(dy, dy)) < 0.012;
             for (int i = 0; i < 6; i++) {
               s[i] = Soil(vec3(0.0), 0.0, vec2(0.0), 0.0, 0.0);
-              if (w[i] > 0.02) { s[i] = soil(float(i), sizes[i], p, dx, dy, i < 3 ? slow : n2.g * 0.6 + n1.r * 0.4); top = max(top, w[i] + s[i].height * 0.55); }
+              if (w[i] > least) { s[i] = soil(float(i), sizes[i], p, dx, dy, i < 3 ? slow : n2.g * 0.6 + n1.r * 0.4, near); top = max(top, w[i] + s[i].height * 0.55); }
             }
             // Height blend: the higher stones of the weaker layer still show.
             vec3 color = vec3(0.0); vec2 bump = vec2(0.0); float rough = 0.0; float ao = 0.0; float sum = 0.0;
             for (int i = 0; i < 6; i++) {
-              if (w[i] <= 0.02) continue;
+              if (w[i] <= least) continue;
               float k = max(w[i] + s[i].height * 0.55 - top + 0.16, 0.0);
               color += s[i].color * k; bump += s[i].bump * k; rough += s[i].rough * k; ao += s[i].ao * k; sum += k;
             }

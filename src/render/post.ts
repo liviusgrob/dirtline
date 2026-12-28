@@ -92,8 +92,8 @@ export class Post {
     const hdr: Effect[] = [];
     if (opts.motionBlur > 0) { this.blur = new MotionBlur(opts.motionBlur); hdr.push(this.blur); }
     if (opts.bloom) hdr.push(new BloomEffect({ mipmapBlur: true, luminanceThreshold: 3.2, luminanceSmoothing: 1.2, intensity: 0.34, radius: 0.72 }));
-    if (hdr.length) this.composer.addPass(new EffectPass(camera, ...hdr));
-    this.composer.addPass(new EffectPass(camera, new ToneMappingEffect({ mode: ToneMappingMode.ACES_FILMIC }), new Grade()));
+    // One pass for all of it: every further pass over the whole picture costs time.
+    this.composer.addPass(new EffectPass(camera, ...hdr, new ToneMappingEffect({ mode: ToneMappingMode.ACES_FILMIC }), new Grade()));
     this.composer.addPass(new EffectPass(camera, new SMAAEffect({ preset: opts.smaa })));
     this.composer.setSize(width, height);
   }
