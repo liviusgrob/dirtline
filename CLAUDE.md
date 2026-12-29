@@ -14,18 +14,18 @@ Die bisherige Version ist nur Referenz für Idee und Name: https://break-the-scr
 
 ## Web-Demo und PC-Version
 
-- Nach Phase 2 zieht das Projekt auf den Windows-PC von Livius mit RTX 4060 um. Dort entsteht eine PC-Version nur für Windows, mit mehr Grafik und zum Verkauf. Die Web-Version bleibt als begrenzte Demo.
+- Als letzter Block entsteht auf dem Windows-PC von Livius mit RTX 4060 eine PC-Version nur für Windows, mit mehr Grafik und zum Verkauf. Die Web-Version bleibt als begrenzte Demo.
 - Für die PC-Version wird jetzt noch nichts gebaut. Texturgrösse, Objektdichte und Schattenqualität bleiben über Qualitätsstufen einstellbar, damit später 4K-Texturen dazukommen können.
 - Lancia und BMW sind nur Entwicklungsautos und werden vor dem Verkauf durch eigene, erfundene Autos ersetzt. Modell, Radpositionen, Kameras und Lackierungen stehen deshalb pro Auto in einer Konfigurationsdatei.
 - Im Spiel stehen nur erfundene Namen. Auf der Credits-Seite bleiben die Originalnamen der Modelle.
 
 ## So arbeitest du
 
-1. Arbeite in Phasen. Führe den Pull Request jeder Phase selbständig auf GitHub zusammen und mach mit der nächsten weiter, bis das vollständige Spiel auf der GitHub-Website spielbar und anschaubar ist. Ein «weiter» von mir ist dafür nicht nötig. Was nur ich messen oder beurteilen kann, bleibt in `STATUS.md` offen, bis ich es gemeldet habe. Den Plan jeder Strecke gebe ich weiterhin vor dem Bau frei.
-2. «Technisch getestet» zählt nicht. Öffne das Spiel am Ende jeder Phase in Chrome, mach von jeder Kamera auf jeder vorhandenen Strecke einen Screenshot und schau ihn dir an. Zeig mir die Screenshots und nenne die drei grössten Schwächen, bevor ich sie finde.
+1. Arbeite in Blöcken nach `docs/ROADMAP.md`. Führe den Pull Request jedes Blocks selbständig auf GitHub zusammen und veröffentliche ihn. Den nächsten Block beginnst du erst, wenn ich ihn freigebe. Was nur ich messen oder beurteilen kann, bleibt in `STATUS.md` offen, bis ich es gemeldet habe. Den Plan jeder Strecke gebe ich weiterhin vor dem Bau frei.
+2. «Technisch getestet» zählt nicht. Öffne das Spiel am Ende jedes Blocks in Chrome, mach von jeder Kamera auf jeder vorhandenen Strecke einen Screenshot und schau ihn dir an. Zeig mir die Screenshots und nenne die drei grössten Schwächen, bevor ich sie finde.
 3. Kannst du etwas nicht prüfen oder beschaffen, sag es sofort und frag mich. Ersetze nichts stillschweigend.
 4. Eine Strecke in sehr guter Qualität ist mehr wert als vier mittelmässige.
-5. Mach nach jeder erfüllten Phase einen Git-Commit und push ihn.
+5. Mach nach jedem Teilschritt einen Git-Commit und push ihn.
 
 ## Du arbeitest in der Cloud
 
@@ -49,7 +49,7 @@ Die bisherige Version ist nur Referenz für Idee und Name: https://break-the-scr
 
 - Tastatur: WASD oder Pfeiltasten, Leertaste für Handbremse, C für Kamera, R für Zurücksetzen, Esc für Pause
 - Gamepad: analoges Lenken, Gas und Bremse, Vibration bei Aufprall
-- Handy: Touch-Steuerung, erst in Phase 4
+- Handy: Touch-Steuerung, Block noch offen (siehe `docs/ROADMAP.md`)
 - Taste F: Bildraten-Anzeige. Taste T: Fahrwerte-Menü.
 
 ## Fahrgefühl
@@ -62,14 +62,14 @@ Die bisherige Version ist nur Referenz für Idee und Name: https://break-the-scr
 
 ## Strecken
 
-Alle Längen in echtem Massstab, 1 Einheit = 1 Meter. Phase 1 bleibt beim 330-m-Teststück.
+Alle Längen in echtem Massstab, 1 Einheit = 1 Meter. Phase 1 blieb beim 330-m-Teststück.
 
-| Strecke | Phase | Länge | Rennen |
+| Strecke | Gebaut in | Länge | Rennen |
 |---|---|---|---|
-| Rallycross | 2 | 1,2 km plus Joker Lap, die 30 bis 60 m länger ist | 6 Runden |
-| Wüste | 5 | 6 bis 8 km | 2 bis 3 Runden |
-| Küste mit GT-Autos | 5 | 5 bis 6 km | 3 Runden |
-| Nachtrennen | 5 | etwa 5 km | 3 Runden |
+| Rallycross | Phase 2 | 1,2 km plus Joker Lap, die 30 bis 60 m länger ist | 6 Runden |
+| Wüste | Block 6 | 6 bis 8 km | 2 bis 3 Runden |
+| Küste mit GT-Autos | Block 6 | 5 bis 6 km | 3 Runden |
+| Nachtrennen | Block 6 | etwa 5 km | 3 Runden |
 
 Rallycross im Detail: etwa 60 % Schotter und 40 % Asphalt, Startgerade, 6 bis 8 Kurven, zwei Sprünge, 12 bis 16 m breit.
 
@@ -137,34 +137,21 @@ Acht Fahrer, eine ganze Strecke, sechs Runden. Ich fahre gegen die KI mit drei S
 5. Auflisten, was nur in der Cloud-Umgebung liegt.
 6. Livius eine kurze Zusammenfassung zum Weitergeben schreiben.
 
-## Phase 3: Kameras und TV-Regie
+## Danach: sieben Blöcke statt Phase 3 bis 5
 
-Beim Fahren gibt es Verfolger-, Motorhauben- und Cockpitkamera ohne automatische Schnitte. Die TV-Regie läuft im Watch-Modus und in der Wiederholung nach dem Rennen.
+Phase 2 ist seit dem 29. Dezember 2026 abgenommen. Seither gilt die Reihenfolge in [docs/ROADMAP.md](docs/ROADMAP.md), dort stehen auch die Vorgaben und Abnahmekriterien jedes Blocks:
 
-- Kameras: fest montierte Streckenkameras mit Zoom und Schwenk, Verfolger, Onboard, Helikopter, tiefe Kurvenkamera, Zielkamera
-- Die Regie erkennt Zweikämpfe und schneidet **vor** dem Überholmanöver hin, nicht danach.
-- Eine Einstellung dauert mindestens 3 Sekunden. Kein Schnitt über die Achse, damit die Fahrtrichtung klar bleibt.
-- Kamera mit Trägheit und leichtem Wackeln bei Tempo. Sie fährt nie durch Boden oder Objekte.
-- Zeitlupen-Wiederholung nach grossen Szenen, kurz mit «REPLAY» markiert
-- Ablauf: Startaufstellung mit Kamerafahrt, Ampel, Rennen, Zieldurchfahrt, Podium
+1. Einstieg: Tutorial, Fahrhilfen, automatische Schwierigkeit
+2. Garage: Hauptmenü mit drehbarem 3D-Auto, Autowahl, Profil, Coins, Shop, Trophy Road
+3. Atmosphäre: Ton, Zuschauer und Leben am Streckenrand, TV-Regie
+4. Karriere: fünf Kapitel mit verschiedenen Events, bis zu drei Sterne pro Event
+5. Multiplayer: echte Spieler, KI füllt leere Plätze, Watch zeigt laufende Rennen live
+6. Neue Strecken in anderen Naturumgebungen
+7. PC-Version für Windows
 
-**Fertig, wenn:** ein Protokoll über 20 Rennen zeigt, dass jeder Führungswechsel im Bild war, du zu fünf davon Standbilder geprüft hast und ich ein ganzes Rennen angeschaut habe.
-
-## Phase 4: Ton und Oberfläche
-
-- Hauptmenü, Auto- und Streckenwahl, Ergebnisbildschirm und sofortiger Neustart
-- Motor pro Auto passend zu Drehzahl und Last, Schotter, Reifen, Aufprall, Publikum, Doppler-Effekt bei Vorbeifahrten. Start stumm mit gut sichtbarem Ton-Knopf.
-- Das Rennen füllt den ganzen Bildschirm. Einblendungen wie im Fernsehen: schmaler Turm mit den Positionen, Runde, Zweikampf-Abstand.
-- Keine Dashboard-Seitenleiste, keine Karten, kein Dauer-Popup bei jedem Kontakt.
-- Auf dem Handy im Hoch- und Querformat bedienbar, mit Touch-Steuerung zum Fahren.
-
-**Fertig, wenn:** Screenshots bei 1920 × 1080, 390 × 844 und 844 × 390 nichts Wichtiges verdecken.
-
-## Phase 5: Weitere Strecken
-
-Erst jetzt, eine nach der anderen: Wüste, Küste mit GT-Autos, Nachtrennen (Längen und Vorgaben unter «Strecken»). Jede bekommt eigenes Licht, eigene Umgebung und eigene Fahrzeugklasse und muss alle Kriterien der Phasen 1 bis 4 erfüllen. Auf Asphalt gibt es Reifenrauch statt Schotterstaub.
-
-Dazu kommt eine kleine Meisterschaft über alle Strecken mit Punkten. Neue Autos werden durch Erfolge freigeschaltet.
+- Immer nur ein Block. Beginne den nächsten erst, wenn ich ihn freigebe.
+- Coins gibt es nur durch Spielen. Kein Teil macht ein Auto rundum besser, Reifen haben Vor- und Nachteile.
+- Alle Texte im Spiel bleiben Englisch.
 
 ## Rendering-Techniken: wo sie hingehören
 
@@ -185,4 +172,4 @@ Eine Technik kommt nur hinein, wenn man sie im Screenshot sieht und sie das Bild
 
 ## Pflege
 
-Führe neben diesem Auftrag `STATUS.md` mit aktueller Phase, offenen Punkten und Entscheidungen. Stand dieses Auftrags: Entscheid «Web-Demo und PC-Version», 28. Dezember 2026. Der ursprüngliche Wortlaut steht im ersten Commit.
+Führe neben diesem Auftrag `STATUS.md` mit aktuellem Block, offenen Punkten und Entscheidungen. Stand dieses Auftrags: neue Reihenfolge in sieben Blöcken, 29. Dezember 2026. Der ursprüngliche Wortlaut steht im ersten Commit.

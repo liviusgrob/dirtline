@@ -1,0 +1,94 @@
+# ROADMAP
+
+Reihenfolge von Livius, 29.12.2026. Sie ersetzt die Phasen 3 bis 5 des ursprünglichen Auftrags. Phase 0 bis 2 sind abgenommen.
+
+| Block | Inhalt | Stand |
+|---|---|---|
+| 1. Einstieg | Tutorial, Fahrhilfen, automatische Schwierigkeit, Übungsmodus, Profil | in Arbeit |
+| 2. Garage | Hauptmenü mit drehbarem 3D-Auto, Autowahl, Profil, Coins, Shop, Trophy Road | offen |
+| 3. Atmosphäre | Ton, Zuschauer und Leben am Streckenrand, TV-Regie | offen |
+| 4. Karriere | fünf Kapitel, bis zu drei Sterne pro Event | offen |
+| 5. Multiplayer | echte Spieler im Race-Modus, Watch zeigt laufende Rennen live | offen |
+| 6. Neue Strecken | andere Naturumgebungen | offen |
+| 7. PC-Version | nur Windows | offen |
+
+Immer nur ein Block. Der nächste beginnt erst, wenn Livius ihn freigibt.
+
+## Regeln für alle Blöcke
+
+- Coins gibt es nur durch Spielen, nie für Geld.
+- Kein Teil macht ein Auto rundum besser. Reifen haben Vor- und Nachteile.
+- Gegner bekommen keinen Tempobonus.
+- Alle Texte im Spiel sind Englisch.
+- Die Tests und das Leistungsbudget aus Phase 1 und 2 gelten weiter: 60 fps auf dem Laptop, höchstens 400 Draw Calls und 1,5 Mio. Dreiecke auf `medium`.
+
+## Block 1: Einstieg
+
+Problem: Für Anfänger ist das Spiel zu schwer, vor allem Driften und Kurven.
+
+**A. Tutorial.** Startet beim ersten Besuch von selbst, dauert etwa drei Minuten, ist jederzeit mit Esc überspringbar und im Menü unter «How to drive» wiederholbar.
+
+- Immer nur eine kurze Anweisung mit Tastensymbol und Fortschrittsbalken, während man fährt. Weiter geht es erst, wenn der Spieler es geschafft hat.
+- Bei einem Fehler ein Satz, was falsch war, dann sofort zurück vor dieselbe Stelle. Nach drei Fehlversuchen hilft das Spiel stärker mit.
+- Lektionen: Gas, Lenken, vor der Kurve bremsen, Gas wegnehmen zum Eindrehen, Drift mit der Handbremse, Gegenlenken, Sprung, Joker Lap. Zum Schluss ein kurzes Rennen gegen drei langsame Gegner.
+- Tastensymbole passen sich an Tastatur oder Gamepad an.
+
+**B. Fahrhilfen in fünf Stufen**, von voller Hilfe bis keine.
+
+- Ideallinie am Boden: grün für Gas, gelb für Lupfen, rot für Bremsen.
+- Bremshilfe, Lenkhilfe zur Linie, stärkere Stabilitätshilfe gegen Dreher, begrenztes Durchdrehen der Räder.
+- Nach einem Abflug oder wenn man feststeckt, schnell und ohne Tastendruck zurück auf die Strecke.
+- Die Hilfen sind weich und nehmen einem nie das Steuer weg. Ohne Hilfe bleibt das Fahrgefühl aus Phase 1 genau gleich.
+
+**C. Automatische Schwierigkeit.** Ein Fahrerwert aus Platzierung, Abflügen, Drehern und Rundenzeit bestimmt Tempo der Gegner und Stufe der Hilfe. Angepasst wird nur zwischen den Rennen. Ziel für neue Spieler: im ersten Rennen Platz 3 bis 5, nach einigen Rennen ein Sieg. Einstellung «Driving help»: Auto, Full, Light, Off.
+
+**D. Übungsmodus.** Im Pausenmenü übt «Practice this bend» die letzte Kurve allein, beliebig oft.
+
+**E. Profil.** Fahrerwert und Fortschritt liegen lokal in einem versionierten Profil, das später Coins, Trophäen, Freischaltungen und ein Online-Konto aufnehmen kann.
+
+**Fertig, wenn** ein simulierter Anfänger (späte Reaktion, nur volle Tastendrücke, bremst oft zu spät) mit voller Hilfe in mindestens 90 % von 100 Versuchen eine Runde ohne Abflug oder Dreher schafft, der Vergleich mit «Off» vorliegt und Livius getestet hat.
+
+## Block 2: Garage
+
+Hauptmenü mit drehbarem 3D-Auto, Autowahl, Profil, Coins, Shop und Trophy Road. Dazu aus dem ursprünglichen Auftrag: Streckenwahl, Ergebnisbildschirm und sofortiger Neustart. Keine Dashboard-Seitenleiste, keine Karten.
+
+## Block 3: Atmosphäre
+
+**Ton:** Motor pro Auto passend zu Drehzahl und Last, Schotter, Reifen, Aufprall, Publikum, Doppler-Effekt bei Vorbeifahrten. Start stumm mit gut sichtbarem Ton-Knopf.
+
+**Leben am Streckenrand:** Zuschauer, Fahrerlager, Zelte, Fahrzeuge.
+
+**TV-Regie** im Watch-Modus und in der Wiederholung nach dem Rennen. Beim Fahren gibt es keine automatischen Schnitte.
+
+- Kameras: fest montierte Streckenkameras mit Zoom und Schwenk, Verfolger, Onboard, Helikopter, tiefe Kurvenkamera, Zielkamera.
+- Die Regie erkennt Zweikämpfe und schneidet **vor** dem Überholmanöver hin, nicht danach.
+- Eine Einstellung dauert mindestens 3 Sekunden. Kein Schnitt über die Achse, damit die Fahrtrichtung klar bleibt.
+- Kamera mit Trägheit und leichtem Wackeln bei Tempo. Sie fährt nie durch Boden oder Objekte.
+- Zeitlupen-Wiederholung nach grossen Szenen, kurz mit «REPLAY» markiert.
+- Ablauf: Startaufstellung mit Kamerafahrt, Ampel, Rennen, Zieldurchfahrt, Podium.
+- Einblendungen wie im Fernsehen: schmaler Turm mit den Positionen, Runde, Zweikampf-Abstand. Kein Dauer-Popup bei jedem Kontakt.
+
+**Fertig, wenn** ein Protokoll über 20 Rennen zeigt, dass jeder Führungswechsel im Bild war, zu fünf davon Standbilder geprüft sind und Livius ein ganzes Rennen angeschaut hat.
+
+## Block 4: Karriere
+
+Fünf Kapitel mit Rennen, Time Attack, Drift-Zonen, Checkpoint Rush, Elimination, Sprung-Challenge und Bossduellen. Bis zu drei Sterne pro Event.
+
+## Block 5: Multiplayer
+
+Echte Spieler im Race-Modus, die KI füllt leere Plätze. Watch zeigt laufende Rennen live.
+
+## Block 6: Neue Strecken
+
+Eine nach der anderen, in anderen Naturumgebungen: Wüste, Küste mit GT-Autos, Nachtrennen. Längen und Vorgaben stehen in `CLAUDE.md` unter «Strecken». Jede bekommt eigenes Licht, eigene Umgebung und eigene Fahrzeugklasse. Auf Asphalt gibt es Reifenrauch statt Schotterstaub. Den Plan jeder Strecke gibt Livius vor dem Bau frei.
+
+## Block 7: PC-Version
+
+Nur Windows, mit mehr Grafik und zum Verkauf. Lancia und BMW werden vorher durch eigene, erfundene Autos ersetzt. Die Web-Version bleibt als begrenzte Demo.
+
+## Noch ohne Platz
+
+Die neue Reihenfolge nennt diese Punkte aus dem ursprünglichen Auftrag nicht. Livius entscheidet, wohin sie kommen.
+
+- **Handy:** Touch-Steuerung, bedienbar im Hoch- und Querformat, geprüft bei 390 × 844 und 844 × 390.
+- **Wechsel auf den Windows-PC:** war nach Phase 2 geplant, die PC-Version steht jetzt am Schluss.
