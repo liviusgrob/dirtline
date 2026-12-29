@@ -1,0 +1,275 @@
+// The driving school: one short task after the other, on the real track with the
+// real car. This file knows what to show and when a task is done; the pictures
+// are in ui/school.ts. It runs in the terminal as well.
+
+import { AIDS, type AidSpec } from './aids.ts';
+import type { CarInput } from './car.ts';
+import { clamp, dot, rotate, v3 } from './math.ts';
+import { Race } from './race.ts';
+import { DT, type Obstacle } from './sim.ts';
+import type { Track, TrackPoint } from './track.ts';
+import type { Tuning } from './tuning.ts';
+
+export type Control = 'gas' | 'brake' | 'left' | 'right' | 'hand';
+export interface Gate { s: number; d: number }
+
+/** What a lesson looks at, once per tick. */
+export interface Look {
+  at: TrackPoint;
+  /** Metres since the start of the lesson. */
+  way: number;
+  speed: number;
+  /** Angle between nose and travel (radians) and turning speed. */
+  slide: number;
+  yaw: number;
+  /** Angle between nose and course of the road. */
+  turned: number;
+  airborne: boolean;
+  input: CarInput;
+  joker: boolean;
+  time: number;
+  /** 0 = first three tries, then 1, after six tries 2. */
+  ease: number;
+}
+export interface Verdict { progress: number; done?: boolean; failed?: string; now?: Control[] }
+
+export interface Lesson {
+  id: string;
+  /** One short sentence; {gas} and so on become the keys of the player. */
+  text: string;
+  keys: Control[];
+  /** The key is shown as let go. */
+  lift?: boolean;
+  good: string;
+  /** Said after three tries, together with the stronger help. */
+  hint: string;
+  off: string;
+  spin: string;
+  from: number;
+  d: number;
+  speed: number;
+  /** The game holds this speed (m/s), so there is only one thing to do. */
+  cruise?: number;
+  /** The throttle does nothing above this speed (m/s). */
+  most?: number;
+  gates?: Gate[];
+  aids: Partial<AidSpec>;
+  /** What the aids become after three tries. */
+  more: Partial<AidSpec>;
+  /** Turns the car at this place, rad/s. */
+  kick?: { s: number; yaw: number };
+  begin: () => (l: Look) => Verdict;
+}
+
+const KMH = 1 / 3.6;
+export const GATES: Gate[] = [{ s: 936, d: 2.4 }, { s: 972, d: -2.4 }, { s: 1008, d: 2.4 }];
+
+export const LESSONS: Lesson[] = [
+  {
+    id: 'gas', text: 'Hold {gas} to go', keys: ['gas'], good: 'That is the pace', hint: 'Keep {gas} pressed until 80 km/h', off: 'Off the road: just hold {gas}', spin: 'Turned round: just hold {gas}',
+    from: 44, d: 1, speed: 0, aids: { steer: 0.9 }, more: { steer: 1 },
+    begin: () => (l) => ({ progress: l.speed / (80 * KMH), done: l.speed >= 80 * KMH, failed: l.way > 100 ? 'Too slow: keep {gas} pressed' : undefined }),
+  },
+  {
+    id: 'steer', text: 'Steer through the three gates', keys: ['left', 'right'], good: 'Clean through all three', hint: 'Slower now: aim at the next gate early', off: 'Off the road: shorter taps on {left} and {right}', spin: 'Too much steering: use short taps',
+    from: 900, d: 0, speed: 12, cruise: 12, gates: GATES, aids: { steer: 0, brake: 0 }, more: { steer: 0, brake: 0 },
+    begin: () => {
+      let next = 0;
+      return (l) => {
+        const g = GATES[next]!;
+        // The key that leads to the gate lights up.
+        const now: Control[] = g.d > l.at.d + 1 ? ['left'] : g.d < l.at.d - 1 ? ['right'] : [];
+        if (l.at.s < g.s) return { progress: next / 3, now };
+        if (Math.abs(l.at.d - g.d) > 2.1 + 0.12 * l.ease) return { progress: next / 3, failed: 'Missed the gate: start to steer earlier' };
+        next++;
+        return { progress: next / 3, done: next === 3 };
+      };
+    },
+  },
+  {
+    id: 'brake', text: 'Brake with {brake} before the bend, then steer through', keys: ['brake'], good: 'Slow in, fast out', hint: 'Press {brake} as soon as the line turns red', off: 'Off the road: brake a little earlier', spin: 'Turned round: brake before the bend, not in it',
+    from: 62, d: 3, speed: 22, most: 26, aids: { brake: 0, steer: 0.55 }, more: { brake: 0.7, steer: 0.62 },
+    begin: () => {
+      let used = false;
+      return (l) => {
+        if (l.input.brake > 0.3 && l.at.s < 172) used = true;
+        if (l.at.s > 172 && !used) return { progress: 0.6, failed: 'No brakes: press {brake} before the bend' };
+        if (l.at.s > 164 && l.at.s < 172 && l.speed > 19.5 + l.ease) return { progress: 0.6, failed: 'Too fast: brake before the bend' };
+        return { progress: l.way / 152, done: l.at.s > 214, now: l.at.s < 166 ? ['brake'] : ['right'] };
+      };
+    },
+  },
+  {
+    id: 'lift', text: 'Let go of {gas} to turn in', keys: ['gas', 'right'], lift: true, good: 'The nose turns in by itself', hint: 'Let go of {gas} when the line turns yellow', off: 'Too wide: let go of {gas} earlier', spin: 'Turned round: steer more gently',
+    from: 965, d: 3, speed: 24, most: 26, aids: { brake: 0, steer: 0.55 }, more: { brake: 0.6, steer: 0.62 },
+    begin: () => {
+      let lifted = 0;
+      return (l) => {
+        if (l.input.brake > 0.3) return { progress: 0, failed: 'No brake this time: only let go of {gas}' };
+        if (l.at.s > 1020 && l.at.s < 1078 && l.input.throttle < 0.2) lifted += DT;
+        if (l.at.s > 1078 && lifted < 0.35) return { progress: 0.5, failed: 'Still on {gas}: let go before you turn in' };
+        return { progress: clamp(l.way / 145, 0, 1), done: l.at.s > 1110 };
+      };
+    },
+  },
+  {
+    id: 'drift', text: 'Turn in with {right}, then tap {hand}', keys: ['right', 'hand'], good: 'That was a drift', hint: 'Slower now: {right} first, then a short {hand}', off: 'Too wide: turn in earlier', spin: 'Too long: let go of {hand} sooner',
+    from: 425, d: 1, speed: 17, most: 18, aids: { steer: 0.45, brake: 1, calm: 0.5 }, more: { calm: 0.8, steer: 0.55 },
+    begin: () => {
+      let held = 0, used = false, after = 0;
+      return (l) => {
+        const goal = 0.7 - 0.15 * l.ease;
+        const bend = l.at.s > 476 && l.at.s < 574;
+        if (l.input.handbrake && bend) used = true;
+        if (bend && used && Math.abs(l.slide) > 0.2 && l.speed > 4) held += DT;
+        if (held >= goal) after += DT;
+        if (l.at.s > 576 && held < goal) return { progress: held / goal, failed: used ? 'Hardly a slide: hold {hand} a little longer' : 'No slide: tap {hand} while you turn in' };
+        return { progress: held / goal, done: after > 0.6, now: l.at.s < 478 ? [] : used ? ['right'] : ['right', 'hand'] };
+      };
+    },
+  },
+  {
+    id: 'catch', text: 'The tail slides out: steer {right} to catch it', keys: ['right'], good: 'Caught it', hint: 'Slower now: {right} as soon as the tail moves', off: 'Too late: steer {right} at once', spin: 'Spun: steer {right} the moment the tail moves',
+    from: 956, d: -2.5, speed: 16, cruise: 16, kick: { s: 988, yaw: 2.4 }, aids: { steer: 0.45, brake: 0, calm: 1 }, more: { steer: 0.6 },
+    begin: () => {
+      let calm = 0, steered = 0, since = 0;
+      return (l) => {
+        if (since === 0 && Math.abs(l.yaw) < 1.2) return { progress: 0, now: [] };
+        since += DT;
+        if (l.input.steer < -0.3) steered += DT;
+        // Caught: no slide any more, and the nose points down the road again.
+        calm = since > 0.3 && Math.abs(l.slide) < 0.17 && Math.abs(l.turned) < 0.25 ? calm + DT : 0;
+        const idle = 'Nothing done: steer {right} when the tail moves';
+        if (l.at.s > 1052 || (calm > 0.7 && steered < 0.1)) return { progress: 0, failed: steered < 0.1 ? idle : 'Still sliding: a short {right}, then straighten up' };
+        return { progress: Math.max(clamp(1 - Math.abs(l.turned) / 0.6, 0, 0.7), calm / 0.2), done: calm > 0.2 && steered >= 0.1, now: l.turned > 0.15 ? ['right'] : [] };
+      };
+    },
+  },
+  {
+    id: 'jump', text: 'Hold {gas} and keep the wheels straight over the jump', keys: ['gas'], good: 'Straight and long', hint: 'Only {gas}, no steering in the air', off: 'Crooked: point the car straight before you take off', spin: 'Crooked: no steering in the air',
+    from: 218, d: 1, speed: 19, aids: { steer: 0.8 }, more: { steer: 0.95 },
+    begin: () => {
+      let flown = 0, landed = 0;
+      return (l) => {
+        if (l.airborne && l.at.s > 262) flown += DT;
+        else if (flown > 0.18) landed += DT;
+        if (l.at.s > 322 && landed === 0) return { progress: 0.8, failed: 'Too slow to fly: hold {gas}' };
+        return { progress: clamp(l.way / 85, 0, 1), done: landed > 0.35 };
+      };
+    },
+  },
+  {
+    id: 'joker', text: 'Once per race: take the joker lane on the left with {left}', keys: ['left'], good: 'Joker lap done', hint: 'Keep left with {left}, the car helps you in', off: 'Off the road: brake a little and keep left', spin: 'Turned round: slower into the joker lane',
+    from: 750, d: 4, speed: 14, most: 17, aids: { steer: 0.62 }, more: { steer: 0.8 },
+    begin: () => (l) => ({ progress: clamp(l.way / 125, 0, 1), done: l.joker && l.at.s > 872, failed: l.at.s > 834 && !l.at.joker ? 'Missed it: keep left before the tyre stacks' : undefined, now: l.at.s < 826 ? ['left'] : ['right'] }),
+  },
+];
+
+export interface SchoolOptions { track: Track; seed: number; tuning?: Tuning; obstacles?: Obstacle[]; car?: Race['entries'][number]['racer']['car']; from?: number }
+
+export class School {
+  readonly race: Race;
+  index = 0;
+  /** Failed tries in this lesson. */
+  tries = 0;
+  progress = 0;
+  /** What was wrong last time, or the praise at the end of a lesson. */
+  message = '';
+  state: 'drive' | 'passed' = 'drive';
+  /** Keys to light up at this moment. */
+  now: Control[] = [];
+  finished = false;
+  /** Counts up whenever the car was moved: the picture cuts. */
+  cuts = 0;
+  private look: ((l: Look) => Verdict) = () => ({ progress: 0 });
+  private time = 0;
+  private rest = 0;
+  private kicked = false;
+  private still = 0;
+  private readonly assists = { steering: true, stability: true, calm: 1 };
+
+  constructor(o: SchoolOptions) {
+    this.race = new Race({ track: o.track, seed: o.seed, tuning: o.tuning, obstacles: o.obstacles, car: o.car, player: 0, field: [0], free: true, help: 4, assists: this.assists });
+    this.index = o.from ?? 0;
+    this.put();
+  }
+
+  get lesson(): Lesson { return LESSONS[Math.min(this.index, LESSONS.length - 1)]!; }
+  /** 0, or how much extra help there is: 1 after three failed tries, 2 after six. */
+  get ease(): number { return Math.min(2, Math.floor(this.tries / 3)); }
+  /** Speed of time: slow while the task is new, and slower for whoever needs more help. */
+  get pace(): number {
+    const calm = this.ease > 0 && this.state === 'drive' ? 0.75 - 0.1 * this.ease : 1;
+    const start = this.tries === 0 ? 0.3 + 0.7 * clamp(this.time / 1.1, 0, 1) : 0.55 + 0.45 * clamp(this.time / 0.5, 0, 1);
+    return Math.min(calm, this.lesson.speed > 0 ? start : 1);
+  }
+
+  /** Back to the place where the lesson begins. */
+  private put(): void {
+    const { race, lesson, ease } = this;
+    race.place(0, lesson.from, lesson.d, lesson.speed);
+    const aids = race.aids!;
+    aids.spec = { ...AIDS[4], ...lesson.aids, ...(ease > 0 ? lesson.more : {}) };
+    aids.guided = false;
+    this.assists.calm = aids.spec.calm;
+    race.judge.offs = race.judge.spins = race.judge.crashes = 0;
+    this.look = lesson.begin();
+    this.time = 0;
+    this.kicked = false;
+    this.still = 0;
+    this.progress = 0;
+    this.now = [];
+    this.cuts++;
+  }
+
+  private next(): void {
+    this.index++;
+    this.tries = 0;
+    this.message = '';
+    this.state = 'drive';
+    if (this.index >= LESSONS.length) { this.finished = true; return; }
+    this.put();
+  }
+
+  /** One tick with what the player presses. */
+  step(human: CarInput): void {
+    if (this.finished) return;
+    const { race, lesson } = this;
+    const car = race.sim.cars[0]!;
+    const v = car.state.speed;
+    const input = { ...human };
+    if (lesson.cruise !== undefined) { input.throttle = clamp((lesson.cruise * (1 - 0.12 * this.ease) - v) * 0.6 + 0.15, 0, 1) * clamp(1.6 - Math.abs(race.judge.slide) * 5, 0, 1); input.brake = 0; }
+    if (lesson.most !== undefined) input.throttle *= clamp((lesson.most - v) * 0.8, 0, 1);
+    const { kick } = lesson;
+    // Straight on until then: the car must not wander to its line.
+    if (kick && this.state === 'drive') race.aids!.spec.steer = this.kicked ? (this.ease > 0 ? lesson.more : lesson.aids).steer! : 0;
+    if (kick && !this.kicked && this.state === 'drive' && race.entries[0]!.at.s >= kick.s) {
+      this.kicked = true;
+      const w = car.body.angvel();
+      car.body.setAngvel({ x: w.x, y: w.y + kick.yaw * (this.ease > 0 ? 0.8 : 1), z: w.z }, true);
+    }
+    // With extra help one press on the key is enough to be led into the joker lane.
+    if (lesson.id === 'joker' && this.ease > 0 && human.steer > 0.3) race.aids!.guided = true;
+    race.step(input);
+    this.time += DT;
+    if (this.state === 'passed') { if ((this.rest -= DT) <= 0) this.next(); return; }
+
+    const st = car.state, { judge } = race, { at } = race.entries[0]!;
+    this.still = v < 2 && lesson.id !== 'gas' ? this.still + DT : 0;
+    const verdict = this.look({
+      at, way: race.track.ahead(lesson.from, at.s), speed: Math.max(0, st.speed), slide: judge.slide, turned: judge.turned, yaw: dot(st.angular, rotate(st.rotation, v3(0, 1, 0))),
+      airborne: st.airborne > 0, input: human, joker: race.entries[0]!.jokerLap !== null, time: this.time, ease: this.ease,
+    });
+    this.progress = clamp(verdict.progress, 0, 1);
+    this.now = verdict.now ?? lesson.keys;
+    const wrong = judge.spins > 0 ? lesson.spin : judge.offs + judge.crashes > 0 ? lesson.off : verdict.failed ?? (this.still > 3 ? 'Standing still: hold {gas}' : undefined);
+    if (wrong) { this.fail(wrong); return; }
+    if (verdict.done) { this.state = 'passed'; this.progress = 1; this.message = lesson.good; this.rest = 1.3; race.aids!.spec = { ...AIDS[4] }; this.assists.calm = 1; }
+  }
+
+  private fail(why: string): void {
+    this.tries++;
+    this.message = why;
+    this.put();
+  }
+}
