@@ -6,8 +6,9 @@ import { Judge } from '../src/sim/judge.ts';
 import { circuitItems, obstaclesFrom } from '../src/sim/layout.ts';
 import { Novice } from '../src/sim/novice.ts';
 import { makeRng } from '../src/sim/rng.ts';
+import { Race } from '../src/sim/race.ts';
 import { DT, initPhysics, Sim } from '../src/sim/sim.ts';
-import { RALLYCROSS, STAGE_ONE, Track } from '../src/sim/track.ts';
+import { bendsOf, RALLYCROSS, STAGE_ONE, Track } from '../src/sim/track.ts';
 import { defaultTuning } from '../src/sim/tuning.ts';
 
 await initPhysics();
@@ -70,11 +71,35 @@ test('full help never takes the wheel away', () => {
     for (let t = 0; t < 1.2; t += DT) sim.step(aids.apply(sim.car, at(sim), { ...NEUTRAL, steer, throttle: 0.5 }, DT));
     assert.ok(at(sim).d * steer > 3.5, `${at(sim).d} m to the side`);
   }
-  // And nobody gets round by only pressing the throttle.
-  const { aids, sim } = setup(4);
-  let far = 0;
-  for (let t = 0; t < 60 && at(sim).edge < 0.85; t += DT) { sim.step(aids.apply(sim.car, at(sim), { ...NEUTRAL, throttle: 1 }, DT)); far = at(sim).s; }
-  assert.ok(at(sim).edge >= 0.85 && far < 600, `drove itself to ${far} m`);
+});
+
+test('full help does not drive by itself: only throttle leaves the road in every bend', () => {
+  const race = new Race({ track, seed: 1, obstacles, player: 0, help: 4, strength: 0, slot: 5, assists: { steering: true, stability: true, calm: 0 } });
+  let seen = 0;
+  const places: number[] = [];
+  while (race.time < 27) {
+    race.step({ ...NEUTRAL, throttle: 1 });
+    if (race.judge.mistakes > seen) { seen = race.judge.mistakes; places.push(race.entries[0]!.at.s); }
+  }
+  assert.ok(race.judge.mistakes >= 3, `${race.judge.mistakes} mistakes`);
+  assert.ok(places[0]! < 260, `first bend survived, first mistake at ${places[0]} m`);
+  assert.ok(race.entries[0]!.position > 4, `place ${race.entries[0]!.position}`);
+});
+
+test('full help helps whoever turns in, roughly', () => {
+  // Holds the key of the bend from a little before it to its end, nothing more.
+  for (const [i, b] of bendsOf(track.def).entries()) {
+    if (b.radius > 40 || b.to + 5 > track.length) continue;
+    const { aids, sim } = setup(4);
+    sim.put(0, b.from - 60, 0, 16);
+    let off = false;
+    for (let t = 0; t < 14 && at(sim).s < b.to + 5 && !off; t += DT) {
+      const { s, edge } = at(sim), turning = s > b.from - 6 && s < b.to - 4 && Math.floor(t / 0.2) % 2 === 0;
+      sim.step(aids.apply(sim.car, at(sim), { ...NEUTRAL, throttle: 1, steer: turning ? Math.sign(b.turn) : 0 }, DT));
+      off = edge > 0.85;
+    }
+    assert.ok(!off && at(sim).s >= b.to + 4, `bend ${i + 1}: ${off ? 'off the road' : 'stuck'} at ${at(sim).s.toFixed(0)} m`);
+  }
 });
 
 test('less help from step to step', () => {

@@ -1,7 +1,6 @@
-// Overlays: pause, F statistics, T tuning menu.
+// Overlays: F statistics, T tuning menu.
 
 import { TUNING_ENTRIES, defaultTuning, type Tuning, type TuningKey } from '../sim/tuning.ts';
-import { CREDITS } from '../credits.ts';
 
 export const el = <K extends keyof HTMLElementTagNameMap>(tag: K, cls = '', text = ''): HTMLElementTagNameMap[K] => {
   const e = document.createElement(tag);
@@ -26,8 +25,8 @@ export class Stats {
     parent.append(this.box);
   }
 
-  toggle(): void {
-    this.shown = !this.shown;
+  toggle(on = !this.shown): void {
+    this.shown = on;
     this.box.hidden = !this.shown;
     this.frames.length = 0;
   }
@@ -118,58 +117,5 @@ export class TuningMenu {
 
   private export(): string {
     return JSON.stringify(this.tuning, null, 2);
-  }
-}
-
-export interface PauseChoice { label: string; run: () => void; state?: () => string; /** Only offered when this is true. */ when?: () => boolean }
-
-export class PauseMenu {
-  open = false;
-  readonly panel = el('div', 'pause');
-  private readonly buttons: { b: HTMLButtonElement; c: PauseChoice }[] = [];
-
-  constructor(parent: HTMLElement, choices: PauseChoice[]) {
-    this.panel.hidden = true;
-    this.panel.append(el('h1', '', 'DIRTLINE'));
-    for (const c of choices) {
-      const b = el('button');
-      b.onclick = () => { c.run(); this.refresh(); };
-      this.buttons.push({ b, c });
-      this.panel.append(b);
-    }
-    const more = el('details');
-    more.append(el('summary', '', 'Credits'));
-    for (const c of CREDITS) {
-      const p = el('p');
-      const a = el('a', '', c.title);
-      a.href = c.url;
-      a.target = '_blank';
-      a.rel = 'noreferrer';
-      const terms = el('a', '', c.license);
-      terms.href = c.license === 'CC0' ? 'https://creativecommons.org/publicdomain/zero/1.0/' : 'https://creativecommons.org/licenses/by/4.0/';
-      terms.target = '_blank';
-      terms.rel = 'noreferrer';
-      p.append(a, ` – ${c.author}, `, terms, c.changes ? `. ${c.changes}` : '');
-      more.append(p);
-    }
-    const software = el('a', '', 'Licences of the software');
-    software.href = `${import.meta.env.BASE_URL}licenses.txt`;
-    software.target = '_blank';
-    const last = el('p');
-    last.append(software);
-    more.append(last);
-    this.panel.append(more);
-    this.refresh();
-    parent.append(this.panel);
-  }
-
-  toggle(on = !this.open): void {
-    this.open = on;
-    this.panel.hidden = !on;
-    if (on) { this.refresh(); this.buttons.find((x) => !x.b.hidden)!.b.focus(); }
-  }
-
-  private refresh(): void {
-    for (const { b, c } of this.buttons) { b.textContent = c.state ? `${c.label}: ${c.state()}` : c.label; b.hidden = c.when ? !c.when() : false; }
   }
 }

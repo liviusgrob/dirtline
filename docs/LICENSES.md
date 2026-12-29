@@ -12,7 +12,7 @@ Stand 28.12.2026, Entwurf für die Übergabe. Das ist eine sorgfältige Auflistu
 | ⚠️ | Kiefern und Birken (CC BY 4.0) | Verkauf ist erlaubt. CC BY verbietet aber technische Sperren, die andere an den erlaubten Rechten hindern. Ein Kopierschutz über das ganze Spiel kann dagegen verstossen. | Ohne Kopierschutz verkaufen, die Bäume ersetzen oder beim Urheber eine eigene Erlaubnis holen. |
 | ⚠️ | Der Name DIRTLINE | Nicht auf Markenrechte geprüft. | Vor dem Verkauf eine Markensuche machen, mindestens Schweiz, EU und USA. |
 | ⚠️ | Erfundene Namen: Autos (Ravik R4, Solvar C2), Sponsoren (NORDHANG, Lindöl, KORVA, HELMRA, waldtal.), Fahrer, Lindenhof | Ausgedacht, aber nicht auf gleichnamige Firmen oder Personen geprüft. Ein früherer Sponsor hiess BRISK. So heisst ein echter Hersteller von Zündkerzen, der Name ist ersetzt. | Namen vor dem Verkauf nachschlagen. |
-| ⚠️ | Schriften Arial, Arial Black, Georgia, Trebuchet MS | Das Spiel nutzt die Schriften, die auf dem Rechner sind, und liefert keine mit. Mitliefern wäre nicht erlaubt. | Für die PC-Version eine freie Schrift einbauen, zum Beispiel unter der SIL Open Font License. |
+| ⚠️ | Schriften Arial, Arial Black, Georgia, Trebuchet MS | Menüs und HUD nutzen seit der Überarbeitung Barlow (siehe unten). Nur Lackierungen, Banner und Armaturenbrett zeichnen noch mit Schriften, die auf dem Rechner sind. Mitgeliefert wird davon nichts. | Für die PC-Version auch dort eine freie Schrift einsetzen. |
 | ⚠️ | Der eigene Code | Das Repository ist öffentlich und hat keine Lizenzdatei. Andere dürfen den Code damit ansehen, aber nicht verwenden. | Vor dem Verkauf entscheiden, ob das Repository privat wird. GitHub Pages braucht bei privaten Repositories ein bezahltes Konto. |
 
 ## Modelle im Spiel
@@ -44,6 +44,14 @@ Stand 28.12.2026, Entwurf für die Übergabe. Das ist eine sorgfältige Auflistu
 | ✅ | [Grass Medium 01](https://polyhaven.com/a/grass_medium_01) | Rob Tuytel, Rico Cilliers, Poly Haven | CC0 |
 | ✅ | [Spaichingen Hill](https://polyhaven.com/a/spaichingen_hill) (Himmel) | Andreas Mischok, Poly Haven | CC0 |
 | ✅ | Lackierungen, Werbetafeln, Schilder, Rauschen, Staub | eigene Arbeit, entstehen im Spiel | – |
+
+## Schriften im Spiel
+
+| Verkauf | Schrift | Urheber | Lizenz | Bemerkung |
+|---|---|---|---|---|
+| ✅ | [Barlow](https://github.com/jpt/barlow) 500 und 600, Barlow Condensed 600 und 800 kursiv (`src/ui/fonts/`) | Jeremy Tribby, The Barlow Project Authors | SIL Open Font License 1.1 | Mitliefern in einem verkauften Spiel ist erlaubt, die Schrift allein verkaufen nicht. Lizenztext in `src/ui/fonts/OFL.txt` und `public/licenses.txt`. |
+
+Tore, Pylonen, Fahnen und Banner der Rally School sind selbst gebaut (`src/render/gates.ts`). Die Reifenstapel daran nutzen das Reifenmodell von Poly Haven (CC0).
 
 ## Sounds
 

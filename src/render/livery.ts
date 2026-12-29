@@ -33,11 +33,11 @@ export class Paints {
     t.onUpdate = () => { this.uploaded = true; };
   }
 
-  /** Paints car `i` the way its configuration says. */
-  draw(i: number, spec: CarSpec): void {
+  /** Paints car `i` in one of the colours of its configuration. */
+  draw(i: number, spec: CarSpec, livery = i): void {
     const { g, data, texture } = this;
     const { width, height } = LAYER;
-    const l = spec.liveries[i % spec.liveries.length]!;
+    const l = spec.liveries[livery % spec.liveries.length]!;
     g.drawImage(sideView(l, false, spec.letters), 0, 0, WIDE, SIDE);
     g.drawImage(sideView(l, true, spec.letters), 0, SIDE, WIDE, SIDE);
     g.save();

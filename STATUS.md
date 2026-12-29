@@ -1,23 +1,31 @@
 # STATUS
 
-**Block 1, der Einstieg: gebaut, geprüft und veröffentlicht. Der Test von Livius steht aus.** Phase 2 ist seit dem 29.12.2026 abgenommen. Block 1b und Block 2 sind nicht begonnen.
+**Überarbeitung von Block 1: fertig bis auf das eigene Gelände der Rally School.** Dessen Plan wartet auf die Freigabe von Livius. Alles liegt im Pull Request, noch nicht auf `main`. Block 1b ist nicht begonnen.
 
 ## Offen, braucht Livius
 
-1. **Tutorial spielen** und sagen, ob eine Lektion unklar oder zu streng ist. Es startet beim ersten Besuch von selbst und steht im Menü unter «How to drive». Mit `?guest=1` startet das Spiel wie beim allerersten Besuch.
-2. **Fahrhilfen beurteilen:** ob sie weich genug eingreifen, ob das Fahrgefühl mit «Off» gleich geblieben ist.
-3. **Schwierigkeit:** ob das erste Rennen auf Platz 3 bis 5 endet und nach einigen Rennen ein Sieg gelingt.
-4. **Leistung** nochmals mit `?bench=1` messen. Neu ist nur die Ideallinie dazugekommen, sie läuft im Leistungstest aber nicht mit. Deshalb zusätzlich mit Taste F im Rennen ablesen.
+1. **Streckenplan der Rally School freigeben:** `docs/TRACK-TRAINING.md`. Bis dahin laufen die Lektionen auf Lindenhof.
+2. **Danach testen:** Rally School, Startbildschirm, Menüs, Fahrhilfe «Full». Mit `?guest=1` startet das Spiel wie beim allerersten Besuch.
+3. **Leistung** mit `?bench=1` und Taste F messen, auch im Hauptmenü und in der Rally School.
+4. **Controller:** Menüs und Rally School mit einem echten Gerät ausprobieren. Hier ist nur ein nachgestelltes geprüft.
 5. **Vor dem Umstellen des Repositories auf privat:** GitHub Pages braucht dann einen bezahlten Plan, und mit dem neuen Namen ändert sich die Adresse der Seite.
+
+## Fertig in der Überarbeitung
+
+- **Fehler aus dem Test:** Die Hinweise schauen voraus und rechnen Fahrtrichtung und Drehung ein. Nach 3 Fehlversuchen hilft das Spiel stärker, nach 5 kommt «Next lesson». Volle Hilfe lenkt in Kurven nur mit, wenn der Spieler einlenkt. Auto im Gegenlicht aufgehellt, Ideallinie breiter und dunkel hinterlegt. Controller-Symbole erst nach einer echten Taste.
+- **Startbildschirm** über der echten Szene mit fahrendem Auto. Nichts startet mehr von selbst.
+- **Rally School:** Tore mit Nummer und Pfeilen (`src/render/gates.ts`), Pylonen, die umfallen, Anzeige ohne Kasten, Übergang zwischen den Lektionen, Abschlussbild. Zu finden unter Settings › Game.
+- **Hauptmenü:** Auto mitten im Sprung, Wechsel von Auto und Lackierung sofort sichtbar.
+- **Pause und Settings:** fünf Einträge, kurzer Countdown beim Weiterfahren, ein Fenster mit vier Reitern. «Sound» fehlt, bis es Ton gibt.
+- **Gestaltung:** Barlow und Barlow Condensed lokal, neue Farben auch in HUD, Rangliste, Ergebnis und Ladebildschirm.
 
 ## Fertig in Block 1
 
-- **Tutorial:** acht Lektionen und ein Schlussrennen über eine Runde gegen drei langsame Gegner. Eine Anweisung mit Tastensymbol und Balken, ein Satz bei einem Fehler, sofort zurück an dieselbe Stelle, nach drei Fehlversuchen mehr Hilfe. Im entscheidenden Moment bleibt die Zeit fast stehen, bis die richtige Taste kommt, höchstens knapp vier Sekunden. Tasten für WASD, Pfeile und Gamepad.
-- **Fahrhilfen in fünf Stufen** (`src/sim/aids.ts`): Ideallinie, Bremshilfe, Lenkhilfe, Stabilität, begrenztes Durchdrehen, automatische Rückkehr. Grün, Gelb und Rot haben auch verschiedene Formen. Mit Hilfe steht die Verfolgerkamera 75 cm höher, damit man die Linie vor dem Auto sieht.
-- **Automatische Schwierigkeit** (`src/sim/skill.ts`): Fahrerwert 0 bis 100, geändert nur nach einem Rennen und dort offen angezeigt. «Driving help»: Auto, Full, Light, Off.
-- **Übungsmodus:** «Practice this bend» im Pausenmenü. Das Rennen wartet unverändert und geht danach weiter.
-- **Profil** (`src/profile.ts`): Version 1, übernimmt die alte Einstellung der Schwierigkeit, verträgt beschädigte Einträge und lässt unbekannte Teile stehen.
-- Nebenbei behoben: verwischte Schlieren im Himmelsbild hinter dem Wald.
+- **Lektionen:** acht Aufgaben und ein Schlussrennen über eine Runde gegen drei langsame Gegner. Im entscheidenden Moment bleibt die Zeit fast stehen, bis die richtige Taste kommt.
+- **Fahrhilfen in fünf Stufen** (`src/sim/aids.ts`): Ideallinie, Bremshilfe, Lenkhilfe, Stabilität, begrenztes Durchdrehen, automatische Rückkehr.
+- **Automatische Schwierigkeit** (`src/sim/skill.ts`): Fahrerwert 0 bis 100, geändert nur nach einem Rennen und dort offen angezeigt.
+- **Übungsmodus:** «Practice this bend» im Pausenmenü. Das Rennen wartet unverändert.
+- **Profil** (`src/profile.ts`): Version 1, verträgt beschädigte Einträge und lässt unbekannte Teile stehen.
 
 ## Messwerte
 
@@ -30,7 +38,7 @@ Er reagiert spät, drückt Tasten nur ganz und bremst in jeder zweiten Kurve zu 
 | Runde ohne Abflug, Dreher oder Reifenstapel | **100 %** (Ziel 90 %) | 0 % |
 | Abflüge pro Runde | 0,00 | 6,08 |
 | Dreher pro Runde | 0,00 | 5,12 |
-| Mittlere Rundenzeit | 55,9 s | 82,6 s |
+| Mittlere Rundenzeit | 56,5 s | 82,6 s |
 
 ### Die ersten acht Rennen mit «Auto» (`npm run sim:season`, 29.12.2026)
 
@@ -38,15 +46,15 @@ Je 16 simulierte Personen. Sie lernen nicht dazu, echte Spieler schon.
 
 | | Anfänger | Gelegenheitsspieler |
 |---|---|---|
-| Erstes Rennen auf Platz 3 bis 5 | 15 von 16 | 14 von 16 |
-| Mindestens ein Sieg in acht Rennen | 15 von 16 | 14 von 16 |
+| Erstes Rennen auf Platz 3 bis 5 | 14 von 16 | 11 von 16 |
+| Mindestens ein Sieg in acht Rennen | 15 von 16 | 15 von 16 |
 | Erster Sieg meistens in Rennen | 2 bis 5 | 2 bis 4 |
 
 Ganze Ausgaben in `docs/results/`.
 
-### Tutorial in Chrome (`npm run shots:lessons`)
+### Rally School in Chrome (`npm run shots:lessons`)
 
-Ein simulierter Schüler spielt es mit echten Tastendrücken durch, dazu Fehler, Überspringen, ein Rennen und den Übungsmodus. Fehlerfrei mit Tastatur und mit nachgestelltem Gamepad. Dauer ohne Fehlversuch 2:19 min. Wie lange echte Anfänger brauchen, zeigt erst der Test.
+Ein simulierter Schüler drückt mit echten Tasten nur, was aufleuchtet, 250 ms verzögert. Er besteht alle Lektionen, 1:48 min für die Lektionen und 2:55 min mit Schlussrennen. Wer im Rennen nur W hält, fliegt in jeder Kurve ab, schafft keine Runde und liegt nach 27 s auf Platz 7 oder 8.
 
 ### 200 Rennen nur mit KI (`npm run sim`, 28.12.2026)
 
@@ -86,7 +94,7 @@ Seither, `npm run check:budget` mit dichterer Stichprobe, Grenze 400 Draw Calls 
 | Motorhaube | 295 | 0,96 Mio. |
 | Cockpit | 304 | 0,95 Mio. |
 
-Ideallinie und Tore kosten einen bis zwei Draw Calls. Beim Fahren entstehen keine Shader, Texturen oder Puffer, auch nicht in Tutorial, Rennen und Übungsmodus.
+Ideallinie und Tore kosten einen bis zwei Draw Calls. In den Menüs sind es höchstens 245 Draw Calls und 0,81 Mio. Dreiecke, in den Lektionen auf Lindenhof 278 und 0,78 Mio. Nach dem Laden entstehen keine Shader, Texturen oder Puffer mehr, geprüft vom Startbildschirm über Rally School, Autowechsel und Rennen bis zum Übungsmodus (`npm run check:hitches`). Echte Bildzeiten kann nur Livius messen.
 
 ### Sicht
 
@@ -95,8 +103,8 @@ Ideallinie und Tore kosten einen bis zwei Draw Calls. Beim Fahren entstehen kein
 
 ## Bekannte Schwächen und Fehler
 
-1. **Gegen die Sonne ist das eigene Auto fast schwarz**, auf diesen Abschnitten sieht man vom Heck wenig.
-2. **Die Ideallinie ist im Staub und auf hellem Schotter blass**, und im Cockpit sieht man nur das ferne Stück.
+1. **Die Rally School steht noch auf Lindenhof**, die Lektionen haben keine eigenen Abschnitte.
+2. **Tiefe Schatten sind sehr dunkel:** In der langen Kurve und bei der Joker Lap verschwinden Reifenstapel und Schild fast.
 3. **Die Strecke ist leer:** keine Zuschauer, kein Fahrerlager. Das kommt in Block 3, wie Ton und TV-Regie.
 - Der Fahrerwert zählt nur beendete Rennen. Wer jedes Mal abbricht, behält seine Stufe.
 - Die Lenkhilfe ist auf einen simulierten Anfänger abgestimmt, nicht auf Menschen.
@@ -118,6 +126,7 @@ Alles andere liegt im Repository.
 
 ## Entscheidungen
 
+- **Überarbeitung vor Block 1b** (Livius, 29.12.2026) mit einem Bild als Vorlage, siehe `docs/ROADMAP.md`. Sie ersetzt den Selbststart des Tutorials und die alten Menüs.
 - **Reihenfolge in sieben Blöcken** und Phase 2 abgenommen (Livius, 29.12.2026), siehe `docs/ROADMAP.md`.
 - **Vorbild «How to ski»** auf theline-ski.vercel.app: übernommen ist nur das Prinzip (eine Aufgabe, warten im entscheidenden Moment, zurück an dieselbe Stelle), kein Code, Text oder Gestaltung. Livius hat dafür zwei Adressen in der Umgebung freigegeben.
 - **Schaden mit Fahrhilfe:** Je mehr Hilfe, desto weniger Schaden nimmt das eigene Auto. Sonst schied der Anfänger meistens aus. Die Gegner bleiben unverändert.

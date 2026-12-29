@@ -20,6 +20,8 @@ export interface TrackDef {
   /** Elevation keys [distance, height]; smoothed before use. */
   elevation: [number, number][];
   halfWidth: number;
+  /** Half widths by distance [distance, half width] where the road is not equally wide everywhere. */
+  widths?: [number, number][];
   /** Radius of the gravel pads at both ends. */
   padRadius: number;
   startAt: number;
@@ -200,7 +202,7 @@ export class Track {
     for (let i = 0; i < n; i++) {
       const s = i * DS;
       const pad = wrap ? 0 : Math.max(1 - smoothstep(0, 18, s), smoothstep(this.length - 18, this.length, s));
-      this.width[i] = lerp(def.halfWidth + 0.5 * this.along(s, 23, 3.3, def.seed), def.padRadius, pad);
+      this.width[i] = lerp(this.half(s) + 0.5 * this.along(s, 23, 3.3, def.seed), def.padRadius, pad);
     }
 
     this.tarmac = new Float64Array(n);
@@ -283,8 +285,14 @@ export class Track {
   /** Share of tarmac under a car at this place. */
   tarmacAt(s: number, d: number): number {
     const j = this.def.joker;
-    if (j && s > j.from && s < j.to && Math.abs(d - this.sample(this.jokerOffset, s)) < j.halfWidth && Math.abs(d) > this.def.halfWidth) return 0;
+    if (j && s > j.from && s < j.to && Math.abs(d - this.sample(this.jokerOffset, s)) < j.halfWidth && Math.abs(d) > this.half(s)) return 0;
     return this.sample(this.tarmac, s);
+  }
+
+  /** Half the planned width of the road at a distance; `width` adds the ragged edge to it. */
+  half(s: number): number {
+    const { widths, halfWidth } = this.def;
+    return widths ? keyed(widths, this.wrap(s)) : halfWidth;
   }
 
   /** Noise along the course that also fits where the lap closes. */
@@ -444,7 +452,7 @@ export class Track {
     const j = this.def.joker;
     for (let i = 0; i <= n; i++) {
       const s = i * DS;
-      const half = this.def.halfWidth - ROOM;
+      const half = this.half(s) - ROOM;
       low[i] = side > 0 ? LANE : -half; high[i] = side < 0 ? -LANE : half;
       if (!joker || !j || s < j.from || s > j.to) continue;
       const off = this.jokerOffset[i]!;

@@ -228,7 +228,7 @@ function carPatch(noise: Texture, livery: Texture, wheel: boolean, spec: CarSpec
   return {
     key: wheel ? 'fleet-wheel' : 'fleet-body',
     apply(shader) {
-      Object.assign(shader.uniforms, { tNoise: { value: noise }, tLivery: { value: livery }, uDust: { value: LOOK.dustColor }, uBody: { value: new Vector4(...spec.body) }, uAxle: { value: new Vector2(spec.frontZ, spec.rearZ) } });
+      Object.assign(shader.uniforms, { tNoise: { value: noise }, tLivery: { value: livery }, uDust: { value: LOOK.dustColor }, uFill: { value: LOOK.carFill }, uBody: { value: new Vector4(...spec.body) }, uAxle: { value: new Vector2(spec.frontZ, spec.rearZ) } });
       shader.vertexShader = shader.vertexShader
         .replace('#include <common>', /* glsl */`#include <common>
           attribute vec4 aState; attribute vec3 aTint; attribute vec3 aSurf;
@@ -243,7 +243,7 @@ function carPatch(noise: Texture, livery: Texture, wheel: boolean, spec: CarSpec
       shader.fragmentShader = shader.fragmentShader
         .replace('#include <common>', `#include <common>
           varying vec3 vCar; varying vec3 vCarN; varying vec3 vTint; varying vec3 vSurf; varying vec4 vState; varying float vDent;
-          uniform sampler2D tNoise; uniform mediump sampler2DArray tLivery; uniform vec3 uDust; uniform vec4 uBody; uniform vec2 uAxle; float gDirt; float gPaint;\n${dirtGlsl}`)
+          uniform sampler2D tNoise; uniform mediump sampler2DArray tLivery; uniform vec3 uDust; uniform vec3 uFill; uniform vec4 uBody; uniform vec2 uAxle; float gDirt; float gPaint;\n${dirtGlsl}`)
         .replace('#include <map_fragment>', /* glsl */`
           diffuseColor.rgb = vTint;
           gPaint = 0.0;
@@ -287,6 +287,16 @@ function carPatch(noise: Texture, livery: Texture, wheel: boolean, spec: CarSpec
             roughnessFactor = 0.96;
           }` : '')
         .replace('#include <lights_physical_fragment>', '#include <lights_physical_fragment>\n#ifdef USE_CLEARCOAT\nmaterial.clearcoat *= gPaint * (1.0 - gDirt);\n#endif')
+        .replace('#include <aomap_fragment>', /* glsl */`#include <aomap_fragment>
+          {
+            // Against the sun and under a gantry the near side would be black: the bright ground lights it.
+            // Brighter towards the lens and from below, so edges and wheel arches keep their depth.
+            vec3 albedo = max(diffuseColor.rgb, vec3(0.012));
+            float lit = dot(reflectedLight.directDiffuse / albedo, vec3(0.33));
+            float up = (transpose(mat3(viewMatrix)) * normal).y;
+            float facing = clamp(dot(normal, normalize(vViewPosition)), 0.0, 1.0);
+            reflectedLight.indirectDiffuse += albedo * uFill * (0.25 + 0.75 * facing * facing) * (0.85 - 0.25 * up) * (1.0 - 0.85 * smoothstep(0.1, 1.2, lit));
+          }`)
         .replace('#include <dithering_fragment>', '#include <dithering_fragment>\ngl_FragColor.a = floor(vState.x + 1.5) / 16.0;');
     },
   };
@@ -444,6 +454,8 @@ export class Fleet {
   readonly cars: CarView[] = [];
   private readonly models = new Map<string, Model>();
   private readonly paints: Paints;
+  /** Colours each car wears, as a place in the list of its model. */
+  private readonly worn: number[];
   private readonly contacts: Batch;
   private readonly sleeves: Batch;
   private readonly screen: Mesh;
@@ -458,6 +470,7 @@ export class Fleet {
     const count = specs.length;
     specs.forEach((spec, i) => this.cars.push(new CarView(i, spec)));
     this.paints = new Paints(count, Math.min(8, renderer.capabilities.getMaxAnisotropy()));
+    this.worn = specs.map((_, i) => i);
     specs.forEach((spec, i) => this.paints.draw(i, spec));
     const livery = this.paints.texture;
 
@@ -508,11 +521,13 @@ export class Fleet {
     return [...[...this.models.values()].flatMap((m) => m.batches), this.contacts, this.sleeves];
   }
 
-  /** Another model for car `i`, same driver and colours. */
-  change(i: number, spec: CarSpec): void {
-    if (this.cars[i]!.spec === spec) return;
-    this.cars[i]!.become(spec);
-    this.paints.draw(i, spec);
+  /** Another model or other colours for car `i`. */
+  change(i: number, spec: CarSpec, livery = i): void {
+    const car = this.cars[i]!;
+    if (car.spec === spec && this.worn[i] === livery) return;
+    if (car.spec !== spec) car.become(spec);
+    this.worn[i] = livery;
+    this.paints.draw(i, spec, livery);
   }
 
   /** Meshes in front of the onboard cameras of a car, for `npm run check:view`. */

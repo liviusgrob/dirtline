@@ -4,7 +4,8 @@ Reihenfolge von Livius, 29.12.2026. Sie ersetzt die Phasen 3 bis 5 des ursprüng
 
 | Block | Inhalt | Stand |
 |---|---|---|
-| 1. Einstieg | Tutorial, Fahrhilfen, automatische Schwierigkeit, Übungsmodus, Profil | veröffentlicht, Test von Livius offen |
+| 1. Einstieg | Tutorial, Fahrhilfen, automatische Schwierigkeit, Übungsmodus, Profil | veröffentlicht, von Livius getestet |
+| 1. Überarbeitung | Fehler aus dem Test, Startbildschirm, Rally School, Hauptmenü, Pause und Settings | gebaut bis auf das Trainingsgelände, dessen Plan auf Freigabe wartet |
 | 1b. Demo und Vollversion | aus einem Code zwei Ausgaben: «demo» und «full» | offen |
 | 2. Garage | Hauptmenü mit drehbarem 3D-Auto, Autowahl, Profil, Coins, Shop, Trophy Road, Werbung für eigene Spiele in der Demo | offen |
 | 3. Atmosphäre | Ton, Zuschauer und Leben am Streckenrand, TV-Regie, Trailer | offen |
@@ -27,7 +28,7 @@ Immer nur ein Block. Der nächste beginnt erst, wenn Livius ihn freigibt.
 
 Problem: Für Anfänger ist das Spiel zu schwer, vor allem Driften und Kurven.
 
-**A. Tutorial.** Startet beim ersten Besuch von selbst, dauert etwa drei Minuten, ist jederzeit mit Esc überspringbar und im Menü unter «How to drive» wiederholbar.
+**A. Tutorial.** Dauert etwa drei Minuten und ist jederzeit mit Esc überspringbar. Wo man es startet, steht unter «Überarbeitung von Block 1».
 
 - Immer nur eine kurze Anweisung mit Tastensymbol und Fortschrittsbalken, während man fährt. Weiter geht es erst, wenn der Spieler es geschafft hat.
 - Bei einem Fehler ein Satz, was falsch war, dann sofort zurück vor dieselbe Stelle. Nach drei Fehlversuchen hilft das Spiel stärker mit.
@@ -49,6 +50,22 @@ Problem: Für Anfänger ist das Spiel zu schwer, vor allem Driften und Kurven.
 
 **Fertig, wenn** ein simulierter Anfänger (späte Reaktion, nur volle Tastendrücke, bremst oft zu spät) mit voller Hilfe in mindestens 90 % von 100 Versuchen eine Runde ohne Abflug oder Dreher schafft, der Vergleich mit «Off» vorliegt und Livius getestet hat.
 
+## Überarbeitung von Block 1
+
+Auftrag von Livius nach seinem Test, 29.12.2026, mit einem Bild als Vorlage. Kommt vor Block 1b. Wo sie dem Text von Block 1 widerspricht, gilt die Überarbeitung.
+
+**Grundsatz:** Steuerung und Fahrgefühl bleiben unverändert, Anfänger bekommen mehr Halt. Tastatur ist Standard, die Maus bedient die Menüs, ein Controller funktioniert zusätzlich. Controller-Symbole erscheinen erst nach einem echten Druck auf eine Controller-Taste.
+
+1. **Fehler aus dem Test.** Der Hinweis beim Lenken rechnet Fahrtrichtung und Drehung ein. Wer nur die aufleuchtenden Tasten mit 250 ms Verzögerung drückt, besteht jede Lektion in höchstens 5 Versuchen. Nach 3 Fehlversuchen mehr Hilfe, nach 5 zusätzlich der Knopf «Next lesson». Volle Fahrhilfe fährt nicht mehr selbst: Nur W ergibt keine saubere Runde, der simulierte Anfänger schafft weiterhin mindestens 90 von 100. Das eigene Auto ist im Gegenlicht heller, die Ideallinie besser sichtbar.
+2. **Startbildschirm** über der echten 3D-Szene, auch beim ersten Besuch. Nichts startet mehr von selbst.
+3. **Rally School** (früher «How to drive») unter Settings › Game, auf einer eigenen Übungsstrecke mit Toren, Pylonen und einer Anzeige ohne dunklen Kasten.
+4. **Hauptmenü** mit dem gewählten Auto mitten im Sprung, Autowahl und Lackierungen unten rechts.
+5. **Pause und Settings:** fünf Einträge in der Pause, ein gemeinsames Fenster für Einstellungen.
+
+**Gestaltung:** Barlow Condensed ExtraBold Italic für Titel und Menü, Barlow für Text. Dunkel `#0B171C`, Hell `#F6F2E8`, Orange `#D94A0B` für die Auswahl, Gelb `#FFC247` für aktive Taste, Trophäen und Coins. Gilt auch für HUD, Ladebildschirm und Rangliste.
+
+**Fertig, wenn** jeder Bildschirm in 1920 × 1080 und 1280 × 720 mit der Vorlage verglichen ist, das Leistungsbudget auch in den Menüs und auf der Übungsstrecke hält und Livius getestet hat.
+
 ## Block 1b: Demo und Vollversion
 
 Ergänzung von Livius, 29.12.2026. Kommt direkt nach Block 1 und vor Block 2.
@@ -69,7 +86,7 @@ Ergänzung von Livius, 29.12.2026. Kommt direkt nach Block 1 und vor Block 2.
 
 ## Block 2: Garage
 
-Hauptmenü mit drehbarem 3D-Auto, Autowahl, Profil, Coins, Shop und Trophy Road. Dazu aus dem ursprünglichen Auftrag: Streckenwahl, Ergebnisbildschirm und sofortiger Neustart. Keine Dashboard-Seitenleiste, keine Karten. In der Demo kommt die Werbung nach den Regeln aus Block 1b dazu.
+Das Hauptmenü aus der Überarbeitung bekommt Garage mit drehbarem 3D-Auto, Profil, Coins, Shop und Trophy Road. Dazu aus dem ursprünglichen Auftrag: Streckenwahl, Ergebnisbildschirm und sofortiger Neustart. Keine Dashboard-Seitenleiste, keine Karten. In der Demo kommt die Werbung nach den Regeln aus Block 1b dazu.
 
 ## Block 3: Atmosphäre
 
@@ -102,6 +119,18 @@ Echte Spieler im Race-Modus, die KI füllt leere Plätze. Watch zeigt laufende R
 ## Block 6: Neue Strecken
 
 Eine nach der anderen, in anderen Naturumgebungen: Wüste, Küste mit GT-Autos, Nachtrennen. Längen und Vorgaben stehen in `CLAUDE.md` unter «Strecken». Jede bekommt eigenes Licht, eigene Umgebung und eigene Fahrzeugklasse. Auf Asphalt gibt es Reifenrauch statt Schotterstaub. Den Plan jeder Strecke gibt Livius vor dem Bau frei.
+
+Naturumgebungen, je ein Karriere-Kapitel (Livius, 29.12.2026):
+
+| Umgebung | Stand |
+|---|---|
+| Wald | steht, das ist Lindenhof |
+| Wüste | offen |
+| Regenwald | offen |
+| Küste | offen |
+| Schnee | offen |
+
+Weitere Ideen, noch ohne Entscheid: Vulkan, Canyon bei Nacht, Steinbruch, Savanne. Vor Block 6 wird nichts davon gebaut. «Falkenried» gehört nur zur Rally School und ist kein Kapitel.
 
 ## Block 7: PC-Version
 

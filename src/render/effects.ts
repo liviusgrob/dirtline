@@ -197,6 +197,22 @@ export class Effects {
     this.move(dt);
   }
 
+  /** Dust that keeps drifting behind a car that hangs in the air, for the picture behind the menu. */
+  breeze(car: CarState, dt: number): void {
+    const { rnd } = this;
+    if (rnd() < 26 * dt * (this.maxPuffs / 1100)) {
+      const back = 1.6 + rnd() * 9, at = rotate(car.rotation, v3((rnd() - 0.5) * (1.6 + back * 0.25), 0, -back));
+      const x = car.position.x + at.x, z = car.position.z + at.z, ground = this.track.height(x, z);
+      const fwd = rotate(car.rotation, v3(0, 0, 1));
+      this.puffs.push({
+        x, y: ground + 0.15 + rnd() * 0.5, z, vx: fwd.x * 0.8 + rnd() - 0.5, vy: 0.35 + rnd() * 0.7, vz: fwd.z * 0.8 + rnd() - 0.5,
+        age: 0, life: 3.4 + rnd() * 3.4, size: 0.5 + rnd() * 0.6, grow: 0.9 + rnd() * 0.8, alpha: 0.16 + 0.14 * rnd(), turn: rnd() * 6.28, spin: (rnd() - 0.5) * 0.35, seed: rnd() * 0.99, ground, thin: 1,
+      });
+      if (this.puffs.length > this.maxPuffs) this.puffs.shift();
+    }
+    this.move(dt);
+  }
+
   /** A broken engine trails smoke. */
   private steam(car: CarState, engine: number, dt: number): void {
     const { rnd } = this;

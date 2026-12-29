@@ -39,6 +39,9 @@ export const AIDS: Record<AidLevel, AidSpec> = {
   0: { name: 'Off', line: 'none', brake: 0, steer: 0, roam: 5, calm: 0, rescue: Infinity, tough: 0, pace: 0.92 },
 };
 
+/** Share of the steering help that is missing in a bend while the player does not steer at all. */
+const ALONE = 0.85;
+
 /** Another car, as far as the help with braking has to know it. */
 export interface Neighbour { at: TrackPoint; along: number; gone: boolean }
 
@@ -58,6 +61,8 @@ export class Aids {
   private against = 0;
   private lane = 0;
   private wish = 0;
+  /** How much the player steers into the present bend, 0..1. */
+  private joins = 0;
 
   constructor(track: Track, tuning: Tuning, level: AidLevel) {
     this.track = track;
@@ -67,7 +72,7 @@ export class Aids {
   }
 
   /** After the car was moved by hand. */
-  reset(): void { this.shift = 0; this.against = 0; this.braking = 0; this.lane = 0; this.wish = 0; this.driver.joker = 0; }
+  reset(): void { this.shift = 0; this.against = 0; this.braking = 0; this.lane = 0; this.wish = 0; this.joins = 0; this.driver.joker = 0; }
 
   /** Adds the help to what the player does. */
   apply(car: Car, at: TrackPoint, input: CarInput, dt: number, others: readonly Neighbour[] = []): CarInput {
@@ -76,7 +81,7 @@ export class Aids {
     const v = car.state.speed;
     this.choose(at, input.steer, dt);
     // The plan moves to where the player wants to be and drifts back to the line afterwards.
-    const room = track.def.halfWidth - 1.9;
+    const room = track.half(at.s) - 1.9;
     const plan = driver.offsetAt(at.s);
     const own = at.joker || driver.joker > 0.5 ? 0 : clamp(at.d, -room, room) - plan;
     this.shift += (clamp(own * 0.8, -spec.roam, spec.roam) - this.shift) * Math.min(1, dt * (input.steer === 0 ? 0.6 : 1.6));
@@ -89,7 +94,13 @@ export class Aids {
       // Someone who steers the other way means it.
       const opposed = input.steer !== 0 && input.steer * ideal.steer < 0 && Math.abs(ideal.steer) > 0.25;
       this.against = clamp(this.against + (opposed ? dt / 0.5 : -dt / 0.8), 0, 1);
-      const share = spec.steer * (1 - 0.8 * this.against) * smoothstep(1, 5, v) * (input.handbrake ? 0.35 : 1);
+      // On a straight the help holds the line. A bend belongs to the player: whoever turns in, even
+      // with short taps, is helped all the way round, whoever does nothing is not carried through.
+      const ahead = track.sample(driver.joker > 0.5 ? track.jokerLine.curvature : track.lineCurvature, at.s + v * 0.25);
+      const joining = input.steer * ideal.steer > 0 || (input.steer !== 0 && input.steer * ahead > 0);
+      this.joins = clamp(this.joins + (joining ? dt / 0.08 : -dt / 1.8), 0, 1);
+      const alone = smoothstep(0.004, 0.012, Math.abs(ahead)) * (1 - this.joins);
+      const share = spec.steer * (1 - ALONE * alone) * (1 - 0.8 * this.against) * smoothstep(1, 5, v) * (input.handbrake ? 0.35 : 1);
       result.steer = clamp(lerp(input.steer, ideal.steer, share), -1, 1);
     }
 
@@ -97,7 +108,7 @@ export class Aids {
       // Wide of the line, or on the way off the road, there is less room for the same speed.
       const h = track.sample(track.heading, at.s), { velocity } = car.state;
       const across = velocity.x * Math.cos(h) - velocity.z * Math.sin(h);
-      const out = at.joker || driver.joker > 0.5 ? 0 : Math.max(0, Math.abs(at.d + across * 0.8) - track.def.halfWidth + 0.8);
+      const out = at.joker || driver.joker > 0.5 ? 0 : Math.max(0, Math.abs(at.d + across * 0.8) - track.half(at.s) + 0.8);
       const wide = Math.max(0, Math.abs(at.d - driver.offsetAt(at.s)) - 2.5);
       const bend = smoothstep(0.004, 0.012, Math.abs(track.sample(track.curvature, at.s)));
       const over = v - driver.speedAt(at.s + v * 0.12) * clamp(1 - wide * 0.04 * bend - out * 0.07, 0.6, 1);

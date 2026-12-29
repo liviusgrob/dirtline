@@ -98,7 +98,7 @@ export class Bench {
 
   private panel(text: string, copy: boolean): void {
     const panel = document.createElement('div');
-    panel.className = 'pause result';
+    panel.className = 'sheet result';
     const pre = document.createElement('pre');
     pre.textContent = text;
     pre.tabIndex = 0;

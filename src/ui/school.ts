@@ -1,5 +1,5 @@
-// What a lesson looks like on the screen: one sentence with the keys in it, the
-// keys to press, a bar that fills, and one line on what went wrong.
+// What a lesson looks like on the screen: how far one is, a few large words with
+// one sentence, the keys on both sides of the car, and briefly what went wrong.
 
 import type { Control } from '../sim/lessons.ts';
 import { el } from './hud.ts';
@@ -10,53 +10,66 @@ const KEYS: Record<Hints, Record<Control, string>> = {
   arrows: { gas: '↑', brake: '↓', left: '←', right: '→', hand: 'Space' },
   gamepad: { gas: 'RT', brake: 'LT', left: 'LS ←', right: 'LS →', hand: 'A' },
 };
-const NAMES: Record<Control, string> = { gas: 'throttle', brake: 'brake', left: 'left', right: 'right', hand: 'handbrake' };
+const NAMES: Record<Control, string> = { gas: 'Throttle', brake: 'Brake', left: 'Left', right: 'Right', hand: 'Handbrake' };
+/** Which side of the car a key stands on, from the outside to the car. */
+const SIDES: Control[][] = [['hand', 'brake', 'left'], ['right', 'gas']];
 
-/** Text with `{gas}` and the like turned into the keys of the player. */
-export function withKeys(text: string, hints: Hints): (Node | string)[] {
-  return text.split(/(\{\w+\})/).filter(Boolean).map((part) => {
-    const control = /^\{(\w+)\}$/.exec(part)?.[1] as Control | undefined;
-    return control ? el('kbd', '', KEYS[hints][control]) : part;
-  });
-}
+/** Milliseconds a message stays. */
+const MESSAGE = 2000;
 
 export interface Board {
-  /** Small line above: where we are. */
+  /** Top left: where we are. */
+  place: string;
   title: string;
   text: string;
   keys: Control[];
   /** Keys to press at this moment. */
   now: Control[];
-  lift: boolean;
+  /** The throttle should be let go now. */
+  letGo: boolean;
   progress: number;
   message: string;
+  /** Number of the message; a new one stays for its own two seconds. */
+  said: number;
   mood: 'good' | 'bad' | '';
   steps: { done: number; of: number } | null;
+  /** Gates of the lesson and how many are done. */
+  gates: { done: number; of: number } | null;
   /** What Esc does here. */
   leave: string;
+  /** Offered after many tries. */
+  next: boolean;
 }
 
 export class SchoolBoard {
   readonly root = el('div', 'school');
-  private readonly title = el('small');
+  private readonly place = el('b');
   private readonly steps = el('div', 'steps');
+  private readonly title = el('h2');
   private readonly text = el('p');
-  private readonly keys = el('div', 'keys');
-  private readonly bar = el('i');
   private readonly message = el('div', 'message');
+  private readonly gates = el('div', 'gates');
+  private readonly sides = [el('div', 'side left'), el('div', 'side right')];
   private readonly leave = el('div', 'leave');
+  private readonly next = el('button', 'next');
+  private here: HTMLElement | null = null;
   private shown = '';
-  private caps: { box: HTMLElement; control: Control }[] = [];
+  private said = -1;
+  private until = 0;
+  private caps: { box: HTMLElement; name: HTMLElement; control: Control }[] = [];
 
-  constructor(parent: HTMLElement) {
+  /** `next`: the player leaves this lesson out. */
+  constructor(parent: HTMLElement, next: () => void) {
     this.root.hidden = true;
-    const card = el('div', 'card'), head = el('div', 'head'), body = el('div', 'body'), track = el('div', 'progress');
-    head.append(this.title, this.steps);
-    body.append(this.keys, this.text);
-    track.append(this.bar);
-    card.append(head, body, track);
+    this.next.onclick = next;
+    // Never focused: the space bar is the handbrake.
+    this.next.tabIndex = -1;
+    this.next.onmousedown = (e) => e.preventDefault();
+    const way = el('div', 'way'), task = el('div', 'task');
+    way.append(this.place, this.steps);
+    task.append(this.title, this.text, this.message, this.next);
     this.message.setAttribute('role', 'status');
-    this.root.append(card, this.message, this.leave);
+    this.root.append(way, task, this.gates, ...this.sides, this.leave);
     parent.append(this.root);
   }
 
@@ -64,26 +77,33 @@ export class SchoolBoard {
 
   show(b: Board, hints: Hints): void {
     this.root.hidden = false;
+    if (b.said !== this.said) { this.said = b.said; this.until = performance.now() + MESSAGE; }
+    if (performance.now() > this.until) b.message = '';
     // Written only when something changes; the bar moves with every frame.
-    const key = JSON.stringify([b.title, b.text, b.keys, b.message, b.mood, b.steps, b.lift, b.leave, hints]);
+    const key = JSON.stringify([b.place, b.title, b.text, b.keys, b.message, b.mood, b.steps, b.gates, b.letGo, b.leave, b.next, hints]);
     if (key !== this.shown) {
       this.shown = key;
+      this.place.textContent = b.place;
       this.title.textContent = b.title;
-      this.text.replaceChildren(...withKeys(b.text, hints));
-      this.message.replaceChildren(...withKeys(b.message, hints));
+      this.text.textContent = b.text;
+      this.message.textContent = b.message;
       this.message.className = `message ${b.mood}${b.message ? ' on' : ''}`;
-      this.steps.replaceChildren(...Array.from({ length: b.steps?.of ?? 0 }, (_, i) => el('i', i < b.steps!.done ? 'done' : i === b.steps!.done ? 'here' : '')));
-      this.caps = b.keys.map((control) => {
-        const box = el('kbd', b.lift && control === 'gas' ? 'lift' : '', KEYS[hints][control]);
-        if (hints === 'gamepad' || control === 'hand') box.classList.add('wide');
-        box.append(el('span', '', b.lift && control === 'gas' ? 'let go' : NAMES[control]));
-        return { box, control };
-      });
-      this.keys.replaceChildren(...this.caps.map((c) => c.box));
-      this.leave.replaceChildren(el('kbd', '', hints === 'gamepad' ? 'Start' : 'Esc'), b.leave);
+      this.steps.replaceChildren(...Array.from({ length: b.steps?.of ?? 1 }, (_, i) => { const s = el('i', b.steps && i < b.steps.done ? 'done' : ''); s.append(el('u')); return s; }));
+      this.here = b.steps ? (this.steps.children[b.steps.done]?.firstElementChild ?? null) as HTMLElement | null : this.steps.firstElementChild!.firstElementChild as HTMLElement;
+      this.gates.replaceChildren(...Array.from({ length: b.gates?.of ?? 0 }, (_, i) => { const g = el('span', i < b.gates!.done ? 'done' : i === b.gates!.done ? 'now' : ''); g.append(el('b', '', String(i + 1))); return g; }));
+      this.next.hidden = !b.next;
+      this.next.replaceChildren('Next lesson', el('kbd', '', hints === 'gamepad' ? 'View' : 'Enter'));
+      this.caps = [];
+      this.sides.forEach((side, k) => side.replaceChildren(...SIDES[k]!.filter((c) => b.keys.includes(c)).map((control) => {
+        const cell = el('div', 'cap'), box = el('kbd', '', KEYS[hints][control]), go = b.letGo && control === 'gas', name = el('span', '', go ? 'Let go' : NAMES[control]);
+        cell.classList.toggle('off', go);
+        cell.append(box, name);
+        this.caps.push({ box: cell, name, control });
+        return cell;
+      })));
+      this.leave.replaceChildren(el('b', '', hints === 'gamepad' ? 'Start' : 'Esc'), ` ${b.leave}`);
     }
     for (const c of this.caps) c.box.classList.toggle('now', b.now.includes(c.control));
-    this.bar.style.transform = `scaleX(${b.progress.toFixed(3)})`;
-    this.bar.classList.toggle('full', b.progress >= 1);
+    if (this.here) this.here.style.transform = `scaleX(${b.progress.toFixed(3)})`;
   }
 }
