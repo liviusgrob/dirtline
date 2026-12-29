@@ -6,10 +6,11 @@
 //   - new shader programs, textures and buffers
 //   - new pairs of shader and vertex layout or target: the Windows driver
 //     translates a shader again for each of them, at the moment of drawing
+// The same for a visit from the start screen through the Rally School to a race.
 //   npm run build && npm run check:hitches [-- "bench=1&q=high"]
 import { launch, serve } from './chrome.mjs';
 
-const queries = process.argv.slice(2).length ? process.argv.slice(2) : ['bench=1'];
+const queries = process.argv.slice(2).length ? process.argv.slice(2) : ['bench=1', 'guest=1&q=medium&visit=1'];
 const port = 4189;
 const server = await serve(port);
 
@@ -66,6 +67,33 @@ function spy() {
   for (const name of ['drawElements', 'drawArrays', 'drawElementsInstanced', 'drawArraysInstanced']) wrap(name, draw, true);
 }
 
+/** The way of a new player: school, menu, other car and paint, a race, pause and practice. */
+async function visit(page) {
+  const wait = async (n) => { const to = await page.evaluate((n) => window.spy.frames + n, n); await page.waitForFunction((to) => window.spy.frames >= to, to, { timeout: 100000, polling: 20 }); };
+  const press = async (...keys) => { for (const k of keys) { await page.keyboard.down(k); await wait(4); await page.keyboard.up(k); await wait(8); } };
+  await wait(60);
+  await press('Enter');
+  await page.waitForFunction(() => window.dirtline.school, null, { timeout: 60000 });
+  await page.keyboard.down('KeyW');
+  await page.waitForFunction(() => window.dirtline.school.lesson.id === 'steer', null, { timeout: 60000 });
+  await page.keyboard.down('KeyA');
+  await wait(400);
+  await page.keyboard.up('KeyA');
+  await page.keyboard.up('KeyW');
+  await press('Escape');
+  await wait(90);
+  await press('ArrowRight', 'ArrowDown', 'ArrowDown', 'ArrowRight', 'ArrowRight', 'ArrowUp', 'ArrowUp', 'Enter');
+  await page.waitForFunction(() => window.dirtline.race.phase === 'race', null, { timeout: 60000 });
+  await page.keyboard.down('KeyW');
+  await wait(500);
+  for (let i = 0; i < 4; i++) await press('KeyC');
+  await page.keyboard.up('KeyW');
+  await press('Escape', 'ArrowDown', 'Enter');
+  await wait(300);
+  const { school, practice } = await page.evaluate(() => ({ school: !!window.dirtline.school, practice: !!window.dirtline.practice }));
+  if (school || !practice) throw new Error('the visit did not get to the practice');
+}
+
 let bad = false;
 try {
   await Promise.all(queries.map(async (query) => {
@@ -84,6 +112,7 @@ try {
       return window.spy.driving = true;
     }, null, { timeout: 60000, polling: 5 });
     if (query.includes('bench')) await page.waitForSelector('.result pre', { timeout: 80000 });
+    else if (query.includes('visit')) await visit(page);
     else await page.waitForFunction(() => window.spy.frames > 2400, null, { timeout: 100000 });
     const { made, late, frames, startedCovered } = await page.evaluate(() => window.spy);
     console.log(`\n${query}: ${frames} frames; created while driving:`, made, 'first drawn while driving:', late, `loading screen still visible at the start: ${startedCovered}`);
