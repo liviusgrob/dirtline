@@ -46,8 +46,8 @@ Je 16 simulierte Personen. Sie lernen nicht dazu, echte Spieler schon.
 
 | | Anfänger | Gelegenheitsspieler |
 |---|---|---|
-| Erstes Rennen auf Platz 3 bis 5 | 15 von 16 | 14 von 16 |
-| Mindestens ein Sieg in acht Rennen | 15 von 16 | 14 von 16 |
+| Erstes Rennen auf Platz 3 bis 5 | 14 von 16 | 11 von 16 |
+| Mindestens ein Sieg in acht Rennen | 15 von 16 | 15 von 16 |
 | Erster Sieg meistens in Rennen | 2 bis 5 | 2 bis 4 |
 
 Ganze Ausgaben in `docs/results/`.
