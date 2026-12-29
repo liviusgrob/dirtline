@@ -13,7 +13,7 @@ import { keepId } from './fleet.ts';
 import type { Lighting } from './lighting.ts';
 
 /** Half the width of the band in metres, and the length of one piece. */
-const HALF = 0.42;
+const HALF = 0.7;
 const STEP = 1;
 const POSTS = 8;
 
@@ -35,7 +35,7 @@ export class Guide {
     g.setIndex(new BufferAttribute(index, 1));
     const material = new ShaderMaterial({
       transparent: true, depthWrite: false, side: 2, polygonOffset: true, polygonOffsetFactor: -4, polygonOffsetUnits: -4,
-      uniforms: { uSpeed: { value: 0 }, uAt: { value: 0 }, uLength: { value: track.length }, uJoker: { value: 0 }, uGreen: { value: 1 } },
+      uniforms: { uSpeed: { value: 0 }, uAt: { value: 0 }, uLength: { value: track.length }, uJoker: { value: 0 }, uGreen: { value: 1 }, uRed: { value: 1 } },
       vertexShader: /* glsl */`
         attribute vec3 aJoker; attribute vec2 aWay; attribute vec2 aPlan;
         uniform float uJoker;
@@ -46,7 +46,7 @@ export class Guide {
           gl_Position = projectionMatrix * viewMatrix * vec4(mix(position, aJoker, uJoker), 1.0);
         }`,
       fragmentShader: /* glsl */`
-        uniform float uSpeed, uAt, uLength, uGreen;
+        uniform float uSpeed, uAt, uLength, uGreen, uRed;
         varying vec2 vWay; varying float vPlan;
         // A row of shapes; far away, where they get too small, an even tone.
         float row(float x, float share) {
@@ -60,7 +60,7 @@ export class Guide {
           if (seen <= 0.0) discard;
           float u = abs(vWay.y), edge = fwidth(vWay.y);
           float over = uSpeed - vPlan;
-          float lift = smoothstep(-1.0, -0.4, over), brake = smoothstep(1.0, 1.8, over);
+          float lift = smoothstep(-1.0, -0.4, over), brake = smoothstep(1.0, 1.8, over) * uRed;
           float go = row(vWay.x / 3.0, 0.62) * (1.0 - smoothstep(0.42, 0.42 + edge * 1.5, u));
           float ease = row((vWay.x + u * 0.8) / 1.8, 0.55) * (1.0 - smoothstep(0.72, 0.72 + edge * 1.5, u));
           float stop = row(vWay.x / 1.1, 0.66) * (1.0 - smoothstep(1.0 - edge * 1.5, 1.0, u));
@@ -76,8 +76,8 @@ export class Guide {
     this.line.visible = false;
     this.group.add(this.line);
 
-    const post = new BoxGeometry(0.14, 1.7, 0.14);
-    post.translate(0, 0.85, 0);
+    const post = new BoxGeometry(0.22, 2.1, 0.22);
+    post.translate(0, 1.05, 0);
     this.posts = new InstancedMesh(post, lighting.setup(new MeshStandardMaterial({ roughness: 0.6 })), POSTS);
     // Named colours go in before the first picture, so the shader never changes.
     for (let i = 0; i < POSTS; i++) { this.posts.setMatrixAt(i, new Matrix4()); this.posts.setColorAt(i, new Color(0xe2530f)); }
@@ -116,13 +116,14 @@ export class Guide {
   }
 
   /** What the player sees this frame; `null` hides it. */
-  update(view: { line: AidSpec['line']; speed: number; s: number; joker: number } | null): void {
+  update(view: { line: AidSpec['line']; speed: number; s: number; joker: number; /** Without the red part: the task is only to lift. */ lift?: boolean } | null): void {
     this.line.visible = view !== null && view.line !== 'none';
     if (!view) return;
     const u = this.line.material.uniforms;
     u.uSpeed!.value = view.speed;
     u.uAt!.value = view.s;
     u.uJoker!.value = view.joker > 0.5 ? 1 : 0;
+    u.uRed!.value = view.lift ? 0 : 1;
     u.uGreen!.value = view.line === 'full' ? 1 : 0;
   }
 

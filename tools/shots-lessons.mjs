@@ -1,6 +1,7 @@
 // Plays the tutorial in Chrome like a visitor, with real key presses, and takes a
 // picture of every lesson, of a mistake, of the menus and of practising a bend:
-//   npm run build && npm run shots:lessons [-- --size 1280x720 --scale 1 --only drift,menu]
+//   npm run build && npm run shots:lessons [-- --size 1280x720 --scale 1 --only drift,menu --pad 1]
+// `--pad 1` drives with a gamepad instead of the keyboard.
 // Time is virtual and only the pictures are really drawn, so it takes a few minutes
 // without a graphics card. It fails if a lesson cannot be finished with the keys.
 import fs from 'node:fs';
@@ -15,7 +16,7 @@ const query = opt('query', '');
 fs.mkdirSync(out, { recursive: true });
 
 /** Runs in the page before anything else: a clock we turn by hand, and drawing on demand. */
-function clockwork() {
+function clockwork(pad) {
   const w = window.clockwork = { draw: true, time: 0, queue: [] };
   performance.now = () => w.time;
   window.requestAnimationFrame = (f) => w.queue.push(f);
@@ -27,7 +28,15 @@ function clockwork() {
   }
   // ---- Fingers on the keys.
   const down = new Set();
-  const key = (code, on) => { if (on === down.has(code)) return; if (on) down.add(code); else down.delete(code); window.dispatchEvent(new KeyboardEvent(on ? 'keydown' : 'keyup', { code, bubbles: true, cancelable: true })); };
+  const button = () => ({ pressed: false, value: 0 });
+  const stick = { connected: true, mapping: 'standard', axes: [0, 0, 0, 0], buttons: Array.from({ length: 17 }, button) };
+  if (pad) navigator.getGamepads = () => [stick];
+  const squeeze = (code, on) => {
+    if (code === 'KeyA' || code === 'KeyD') { stick.axes[0] = on ? (code === 'KeyA' ? -1 : 1) : 0; return; }
+    const b = stick.buttons[{ KeyW: 7, KeyS: 6, Space: 0 }[code]];
+    b.pressed = on; b.value = on ? 1 : 0;
+  };
+  const key = (code, on) => { if (pad && /^(Key[WASD]|Space)$/.test(code)) { squeeze(code, on); return; } if (on === down.has(code)) return; if (on) down.add(code); else down.delete(code); window.dispatchEvent(new KeyboardEvent(on ? 'keydown' : 'keyup', { code, bubbles: true, cancelable: true })); };
   w.tap = (code) => { key(code, true); key(code, false); };
   w.release = () => { for (const c of [...down]) key(c, false); };
   let owe = 0, cuts = -1, hand = 0;
@@ -51,6 +60,8 @@ function clockwork() {
       const turn = Math.atan2(Math.sin(a), Math.cos(a));
       wish.steer = Math.abs(turn) > 0.04 ? Math.sign(turn) : 0;
     }
+    // The joker lane needs the key held, not tapped.
+    if (id !== 'steer' && race.entries[0].jokerLap === null && (!school || id === 'joker') && at.s > 775 && at.s < 830 && at.d < 5) wish.steer = 1;
     if (id === 'gas' || id === 'jump') wish.throttle = 1;
     if (id === 'lift') { wish.throttle = at.s > 1026 && at.s < 1085 ? 0 : 1; wish.brake = 0; }
     let space = false;
@@ -60,7 +71,7 @@ function clockwork() {
     owe = Math.max(-1.5, Math.min(1.5, owe + wish.steer));
     const steer = Math.abs(owe) > 0.5 ? Math.sign(owe) : 0;
     owe -= steer;
-    key('KeyA', steer > 0); key('KeyD', steer < 0);
+    if (pad) stick.axes[0] = -steer; else { key('KeyA', steer > 0); key('KeyD', steer < 0); }
     key('KeyW', wish.throttle > 0.4); key('KeyS', wish.brake > 0.3); key('Space', space);
   };
   w.only = (codes) => { for (const c of ['KeyW', 'KeyA', 'KeyS', 'KeyD', 'Space']) key(c, codes.includes(c)); };
@@ -75,6 +86,12 @@ function clockwork() {
     }
     return -1;
   };
+  // Nothing may be made on the graphics card once the visitor drives.
+  w.driving = false; w.made = {};
+  for (const name of ['linkProgram', 'texStorage2D', 'texStorage3D', 'texImage2D', 'texImage3D', 'bufferData', 'renderbufferStorage']) {
+    const real = p[name];
+    p[name] = function (...a) { if (w.driving) w.made[name] = (w.made[name] ?? 0) + 1; return real.apply(this, a); };
+  }
   /** Two real frames: the second has its predecessor for the motion blur. */
   w.shoot = () => { w.draw = true; w.frame(); w.frame(); w.draw = false; };
 }
@@ -100,11 +117,11 @@ try {
     const page = await browser.newPage({ viewport: { width, height }, deviceScaleFactor: Number(opt('scale', 1)) });
     page.on('pageerror', (e) => { failed = true; console.log('error:', e.message); });
     page.on('console', (m) => { if (m.type() === 'error') { failed = true; console.log('error:', m.text().slice(0, 400)); } });
-    await page.addInitScript(clockwork);
+    await page.addInitScript(clockwork, opt('pad', '') === '1');
     await page.goto(`http://localhost:4193/?guest=1&q=${opt('q', 'medium')}&${more}`);
     // Nothing turns the clock while the page is loading; a few frames help the loading screen away.
     for (let i = 0; i < 400; i++) {
-      if (await page.evaluate(() => { window.clockwork.draw = false; for (let k = 0; k < 4; k++) window.clockwork.frame(); return !!window.dirtline?.started && !document.getElementById('loading'); })) return page;
+      if (await page.evaluate(() => { window.clockwork.draw = false; for (let k = 0; k < 4; k++) window.clockwork.frame(); return window.clockwork.driving = !!window.dirtline?.started && !document.getElementById('loading'); })) return page;
       await page.waitForTimeout(150);
     }
     throw new Error('the game did not start');
@@ -121,6 +138,7 @@ try {
     await page.screenshot({ path: `${out}/${name}.png`, timeout: 120000 });
     console.log(name, await page.evaluate(() => { const r = window.dirtline.renderer.info.render; return `${r.calls} draws, ${(r.triangles / 1e6).toFixed(2)} M triangles`; }));
   };
+  const calm = async (page) => { const made = await page.evaluate(() => window.clockwork.made); if (Object.keys(made).length) { failed = true; console.log('made while driving:', made); } };
   const button = (page, text) => page.evaluate((t) => { const b = [...document.querySelectorAll('#ui button')].find((x) => x.offsetParent && x.textContent.startsWith(t)); if (!b) throw new Error(`no button ${t}`); b.click(); }, text);
 
   await Promise.all([
@@ -140,6 +158,7 @@ try {
       await page.evaluate(() => window.clockwork.release());
       await run(page, null, 'd.race.time > 9');
       await shoot(page, '11-menu');
+      await calm(page);
     })(),
     // Mistakes, skipping, a race with full help, and one bend alone.
     (async () => {
@@ -156,6 +175,10 @@ try {
       await button(page, 'Race');
       await run(page, 'pupil', `d.race.phase === 'race' && d.race.time > 20 && ${s(445)}`, 90);
       await shoot(page, '14-race-line');
+      await page.evaluate(() => { window.clockwork.tap('KeyC'); window.clockwork.tap('KeyC'); });
+      await run(page, 'pupil', s(462), 30);
+      await shoot(page, '17-onboard-line');
+      await page.evaluate(() => { window.clockwork.tap('KeyC'); window.clockwork.tap('KeyC'); });
       await run(page, 'pupil', s(590), 30);
       await page.evaluate(() => { window.clockwork.release(); window.clockwork.tap('Escape'); });
       await shoot(page, '15-pause');
@@ -170,6 +193,7 @@ try {
       if (JSON.stringify(before) !== JSON.stringify(after)) { failed = true; console.log('the race did not wait:', before, after); }
       await button(page, 'Continue');
       await run(page, 'pupil', `d.race.time > ${after[0] + 3}`, 10);
+      await calm(page);
     })(),
   ]);
   await browser.close();

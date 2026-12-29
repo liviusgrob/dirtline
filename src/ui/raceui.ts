@@ -158,7 +158,7 @@ export class ResultPanel {
     line('th', ['', 'Driver', 'Time', 'Best lap', 'Joker']);
     list.forEach((e, i) => line('td', [
       e.out === null ? String(i + 1) : '–', e.racer.name,
-      e.out !== null ? `Out, ${e.out.toLowerCase()}` : e.finished === null ? 'Not finished' : i === 0 ? clock(e.finished) : `+${(e.finished - lead.finished!).toFixed(2)}`,
+      e.out !== null ? `Out, ${e.out.toLowerCase()}` : e.finished === null ? 'Still driving' : i === 0 ? clock(e.finished) : `+${(e.finished - lead.finished!).toFixed(2)}`,
       e.best === null ? '–' : e.best.toFixed(2), e.jokerLap === null ? (e.penalty ? `none, +${e.penalty} s` : '–') : `lap ${e.jokerLap}`,
     ], e.index === me ? 'me' : ''));
     const row = el('div');

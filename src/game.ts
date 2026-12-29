@@ -194,12 +194,15 @@ export async function start(canvas: HTMLCanvasElement, ui: HTMLElement, options:
   const near = (states: CarState[]): CarState[] => states.filter((_, i) => !race.entries[i]!.gone);
   const place = (states: CarState[]): void => states.forEach((s, i) => { const v = fleet.cars[i]!; v.gone = race.entries[i]!.gone; if (!v.gone) v.update(s, race.sim.cars[i]!.hardPointY, track, race.sim.cars[i]!.damage); });
   let ghost: Matrix4 | null = null;
+  /** Chase camera with driving help: high enough to see the line past the roof. */
+  const LIFT = 0.75;
   /** The line on the road belongs to the player's car, and only while they drive. */
   const showLine = (states: CarState[]): void => {
     const { aids, player } = race;
     const e = player === null ? null : race.entries[player]!;
+    rig.lift = aids && aids.level > 0 ? LIFT : 0;
     const on = aids && e && hero.index === player && rig.mode !== 'track' && !race.autopilot && e.finished === null && e.out === null;
-    guide.update(on ? { line: aids.spec.line, speed: states[player!]!.speed, s: track.locate(states[player!]!.position.x, states[player!]!.position.z).s, joker: aids.driver.joker } : null);
+    guide.update(on ? { line: aids.spec.line, speed: states[player!]!.speed, s: track.locate(states[player!]!.position.x, states[player!]!.position.z).s, joker: aids.driver.joker, lift: school?.lesson.lift } : null);
   };
   const draw = (states: CarState[], dt: number, shutter: number): void => {
     place(states);
@@ -392,7 +395,7 @@ export async function start(canvas: HTMLCanvasElement, ui: HTMLElement, options:
     aided = auto;
     fresh();
   };
-  const toMenu = (): void => { auto = false; begin(null); choosing = true; start.toggle(true); input.menu = true; };
+  const toMenu = (): void => { auto = false; hud.say('', 0); begin(null); choosing = true; start.toggle(true); input.menu = true; };
   const again = (): void => { if (finale) finalRace(); else begin(me); };
 
   // ---- The tutorial: eight lessons, then a short race.
