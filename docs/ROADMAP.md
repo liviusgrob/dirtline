@@ -5,7 +5,7 @@ Reihenfolge von Livius, 29.12.2026. Sie ersetzt die Phasen 3 bis 5 des ursprüng
 | Block | Inhalt | Stand |
 |---|---|---|
 | 1. Einstieg | Tutorial, Fahrhilfen, automatische Schwierigkeit, Übungsmodus, Profil | veröffentlicht, von Livius getestet |
-| 1. Überarbeitung | Fehler aus dem Test, Startbildschirm, Rally School, Hauptmenü, Pause und Settings | gebaut bis auf das Trainingsgelände, dessen Plan auf Freigabe wartet |
+| 1. Überarbeitung | Fehler aus dem Test, Startbildschirm, Rally School, Hauptmenü, Pause und Settings | gebaut, wartet auf den Test von Livius |
 | 1b. Demo und Vollversion | aus einem Code zwei Ausgaben: «demo» und «full» | offen |
 | 2. Garage | Hauptmenü mit drehbarem 3D-Auto, Autowahl, Profil, Coins, Shop, Trophy Road, Werbung für eigene Spiele in der Demo | offen |
 | 3. Atmosphäre | Ton, Zuschauer und Leben am Streckenrand, TV-Regie, Trailer | offen |
@@ -58,7 +58,7 @@ Auftrag von Livius nach seinem Test, 29.12.2026, mit einem Bild als Vorlage. Kom
 
 1. **Fehler aus dem Test.** Der Hinweis beim Lenken rechnet Fahrtrichtung und Drehung ein. Wer nur die aufleuchtenden Tasten mit 250 ms Verzögerung drückt, besteht jede Lektion in höchstens 5 Versuchen. Nach 3 Fehlversuchen mehr Hilfe, nach 5 zusätzlich der Knopf «Next lesson». Volle Fahrhilfe fährt nicht mehr selbst: Nur W ergibt keine saubere Runde, der simulierte Anfänger schafft weiterhin mindestens 90 von 100. Das eigene Auto ist im Gegenlicht heller, die Ideallinie besser sichtbar.
 2. **Startbildschirm** über der echten 3D-Szene, auch beim ersten Besuch. Nichts startet mehr von selbst.
-3. **Rally School** (früher «How to drive») unter Settings › Game, auf einer eigenen Übungsstrecke mit Toren, Pylonen und einer Anzeige ohne dunklen Kasten.
+3. **Rally School** (früher «How to drive») unter Settings › Game, auf der eigenen Übungsstrecke «Falkenried» (Plan in `docs/TRACK-TRAINING.md`) mit Toren, Pylonen und einer Anzeige ohne dunklen Kasten.
 4. **Hauptmenü** mit dem gewählten Auto mitten im Sprung, Autowahl und Lackierungen unten rechts.
 5. **Pause und Settings:** fünf Einträge in der Pause, ein gemeinsames Fenster für Einstellungen.
 
