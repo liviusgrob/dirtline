@@ -12,6 +12,7 @@
     "sim:novice": "node tools/novice.ts",
     "sim:season": "node tools/season.ts",
     "shots": "node tools/shots.mjs",
+    "shots:lessons": "node tools/shots-lessons.mjs",
     "plan": "node tools/plan-track.ts",
     "check:view": "node tools/check-view.mjs",
     "check:hitches": "node tools/check-hitches.mjs",

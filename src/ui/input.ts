@@ -12,9 +12,13 @@ const DRIVE = new Set(['KeyW', 'KeyA', 'KeyS', 'KeyD', 'ArrowUp', 'ArrowDown', '
 /** Standard gamepad mapping: buttons that trigger actions. */
 const PAD: [number, Action][] = [[3, 'camera'], [1, 'reset'], [9, 'pause'], [8, 'auto'], [0, 'confirm'], [12, 'up'], [13, 'down']];
 
+/** Names of the keys to show. */
+export type Hints = 'wasd' | 'arrows' | 'gamepad';
+
 export class Input {
   /** What the player last used, for the right key hints. */
   device: 'keyboard' | 'gamepad' = 'keyboard';
+  private arrows = false;
   private readonly down = new Set<string>();
   private readonly padDown = new Set<number>();
   private readonly act: (a: Action) => void;
@@ -41,6 +45,7 @@ export class Input {
         if (!e.repeat && e.code === 'ArrowDown') act('down');
         this.down.add(e.code);
         this.device = 'keyboard';
+        if (e.code !== 'Space') this.arrows = e.code.startsWith('Arrow');
         e.preventDefault();
         return;
       }
@@ -54,6 +59,8 @@ export class Input {
     window.addEventListener('keyup', (e) => this.down.delete(e.code));
     window.addEventListener('blur', () => this.down.clear());
   }
+
+  get hints(): Hints { return this.device === 'gamepad' ? 'gamepad' : this.arrows ? 'arrows' : 'wasd'; }
 
   /** Call once per frame: gamepad buttons have no events. */
   poll(): void {

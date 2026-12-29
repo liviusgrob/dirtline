@@ -72,7 +72,7 @@ export const LESSONS: Lesson[] = [
   },
   {
     id: 'steer', text: 'Steer through the three gates', keys: ['left', 'right'], good: 'Clean through all three', hint: 'Slower now: aim at the next gate early', off: 'Off the road: shorter taps on {left} and {right}', spin: 'Too much steering: use short taps',
-    from: 900, d: 0, speed: 12, cruise: 12, gates: GATES, aids: { steer: 0, brake: 0 }, more: { steer: 0, brake: 0 },
+    from: 900, d: 0, speed: 12, cruise: 12, gates: GATES, aids: { line: 'none', steer: 0, brake: 0 }, more: { line: 'none', steer: 0, brake: 0 },
     begin: () => {
       let next = 0;
       return (l) => {
