@@ -5,8 +5,9 @@ Reihenfolge von Livius, 29.12.2026. Sie ersetzt die Phasen 3 bis 5 des ursprüng
 | Block | Inhalt | Stand |
 |---|---|---|
 | 1. Einstieg | Tutorial, Fahrhilfen, automatische Schwierigkeit, Übungsmodus, Profil | in Arbeit |
-| 2. Garage | Hauptmenü mit drehbarem 3D-Auto, Autowahl, Profil, Coins, Shop, Trophy Road | offen |
-| 3. Atmosphäre | Ton, Zuschauer und Leben am Streckenrand, TV-Regie | offen |
+| 1b. Demo und Vollversion | aus einem Code zwei Ausgaben: «demo» und «full» | offen |
+| 2. Garage | Hauptmenü mit drehbarem 3D-Auto, Autowahl, Profil, Coins, Shop, Trophy Road, Werbung für eigene Spiele in der Demo | offen |
+| 3. Atmosphäre | Ton, Zuschauer und Leben am Streckenrand, TV-Regie, Trailer | offen |
 | 4. Karriere | fünf Kapitel, bis zu drei Sterne pro Event | offen |
 | 5. Multiplayer | echte Spieler im Race-Modus, Watch zeigt laufende Rennen live | offen |
 | 6. Neue Strecken | andere Naturumgebungen | offen |
@@ -48,9 +49,27 @@ Problem: Für Anfänger ist das Spiel zu schwer, vor allem Driften und Kurven.
 
 **Fertig, wenn** ein simulierter Anfänger (späte Reaktion, nur volle Tastendrücke, bremst oft zu spät) mit voller Hilfe in mindestens 90 % von 100 Versuchen eine Runde ohne Abflug oder Dreher schafft, der Vergleich mit «Off» vorliegt und Livius getestet hat.
 
+## Block 1b: Demo und Vollversion
+
+Ergänzung von Livius, 29.12.2026. Kommt direkt nach Block 1 und vor Block 2.
+
+- Aus einem Code entstehen zwei Ausgaben: **«demo»** (öffentlich, Web) und **«full»** (privat, später die PC-Version zum Verkauf).
+- Gesperrte Inhalte werden beim Bauen der Demo weggelassen, nicht nur versteckt.
+- Die Demo enthält Tutorial, eine Strecke, zwei Autos, Karriere-Kapitel 1 und den Anfang der Trophy Road.
+- Der Fortschritt lässt sich später in die Vollversion übernehmen.
+- Nach Block 1 wird dieses Repository in `dirtline-game` umbenannt und privat. Im Code stehen deshalb keine festen Links auf den Repository-Namen.
+
+**Vor dem Umstellen auf privat zu klären:** GitHub Pages läuft bei privaten Repositories nur mit einem bezahlten GitHub-Plan, und die Adresse der Seite enthält den Repository-Namen. Die öffentliche Demo braucht also einen Ort, an dem sie erreichbar bleibt.
+
+**Werbung in der Demo** (gebaut mit Block 2, Trailer mit der TV-Regie in Block 3):
+
+- Nur für eigene Spiele, aus einer Konfigurationsliste, mit Trailern aus echten Spielszenen.
+- Höchstens nach jedem zweiten Rennen, nach 5 Sekunden überspringbar, nie im Tutorial oder beim Fahren.
+- Solange es nichts zu kaufen gibt, steht dort «Coming soon».
+
 ## Block 2: Garage
 
-Hauptmenü mit drehbarem 3D-Auto, Autowahl, Profil, Coins, Shop und Trophy Road. Dazu aus dem ursprünglichen Auftrag: Streckenwahl, Ergebnisbildschirm und sofortiger Neustart. Keine Dashboard-Seitenleiste, keine Karten.
+Hauptmenü mit drehbarem 3D-Auto, Autowahl, Profil, Coins, Shop und Trophy Road. Dazu aus dem ursprünglichen Auftrag: Streckenwahl, Ergebnisbildschirm und sofortiger Neustart. Keine Dashboard-Seitenleiste, keine Karten. In der Demo kommt die Werbung nach den Regeln aus Block 1b dazu.
 
 ## Block 3: Atmosphäre
 
@@ -68,6 +87,8 @@ Hauptmenü mit drehbarem 3D-Auto, Autowahl, Profil, Coins, Shop und Trophy Road.
 - Ablauf: Startaufstellung mit Kamerafahrt, Ampel, Rennen, Zieldurchfahrt, Podium.
 - Einblendungen wie im Fernsehen: schmaler Turm mit den Positionen, Runde, Zweikampf-Abstand. Kein Dauer-Popup bei jedem Kontakt.
 
+**Trailer** für die Werbung in der Demo entstehen mit der TV-Regie aus echten Spielszenen.
+
 **Fertig, wenn** ein Protokoll über 20 Rennen zeigt, dass jeder Führungswechsel im Bild war, zu fünf davon Standbilder geprüft sind und Livius ein ganzes Rennen angeschaut hat.
 
 ## Block 4: Karriere
@@ -84,7 +105,7 @@ Eine nach der anderen, in anderen Naturumgebungen: Wüste, Küste mit GT-Autos, 
 
 ## Block 7: PC-Version
 
-Nur Windows, mit mehr Grafik und zum Verkauf. Lancia und BMW werden vorher durch eigene, erfundene Autos ersetzt. Die Web-Version bleibt als begrenzte Demo.
+Nur Windows, mit mehr Grafik und zum Verkauf. Lancia und BMW werden vorher durch eigene, erfundene Autos ersetzt. Sie entsteht aus der Ausgabe «full», die Web-Version bleibt als «demo».
 
 ## Noch ohne Platz
 

@@ -15,6 +15,9 @@ Die bisherige Version ist nur Referenz für Idee und Name: https://break-the-scr
 ## Web-Demo und PC-Version
 
 - Als letzter Block entsteht auf dem Windows-PC von Livius mit RTX 4060 eine PC-Version nur für Windows, mit mehr Grafik und zum Verkauf. Die Web-Version bleibt als begrenzte Demo.
+- Aus einem Code entstehen zwei Ausgaben: «demo» (öffentlich, Web) und «full» (privat, später die PC-Version). Gesperrte Inhalte werden beim Bauen der Demo weggelassen, nicht nur versteckt. Umfang der Demo und Regeln für die Werbung stehen in `docs/ROADMAP.md` unter Block 1b.
+- Der Fortschritt aus der Demo lässt sich später in die Vollversion übernehmen.
+- Nach Block 1 wird dieses Repository in `dirtline-game` umbenannt und privat. Schreib keine festen Links auf den Repository-Namen in den Code.
 - Für die PC-Version wird jetzt noch nichts gebaut. Texturgrösse, Objektdichte und Schattenqualität bleiben über Qualitätsstufen einstellbar, damit später 4K-Texturen dazukommen können.
 - Lancia und BMW sind nur Entwicklungsautos und werden vor dem Verkauf durch eigene, erfundene Autos ersetzt. Modell, Radpositionen, Kameras und Lackierungen stehen deshalb pro Auto in einer Konfigurationsdatei.
 - Im Spiel stehen nur erfundene Namen. Auf der Credits-Seite bleiben die Originalnamen der Modelle.
@@ -142,8 +145,9 @@ Acht Fahrer, eine ganze Strecke, sechs Runden. Ich fahre gegen die KI mit drei S
 Phase 2 ist seit dem 29. Dezember 2026 abgenommen. Seither gilt die Reihenfolge in [docs/ROADMAP.md](docs/ROADMAP.md), dort stehen auch die Vorgaben und Abnahmekriterien jedes Blocks:
 
 1. Einstieg: Tutorial, Fahrhilfen, automatische Schwierigkeit
+   - 1b. Demo und Vollversion trennen, vor Block 2
 2. Garage: Hauptmenü mit drehbarem 3D-Auto, Autowahl, Profil, Coins, Shop, Trophy Road
-3. Atmosphäre: Ton, Zuschauer und Leben am Streckenrand, TV-Regie
+3. Atmosphäre: Ton, Zuschauer und Leben am Streckenrand, TV-Regie, Trailer für die Demo
 4. Karriere: fünf Kapitel mit verschiedenen Events, bis zu drei Sterne pro Event
 5. Multiplayer: echte Spieler, KI füllt leere Plätze, Watch zeigt laufende Rennen live
 6. Neue Strecken in anderen Naturumgebungen
