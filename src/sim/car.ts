@@ -19,6 +19,8 @@ export interface CarInput {
 export interface Assists {
   steering: boolean;
   stability: boolean;
+  /** 0..1: more stability and less wheelspin, from the driving help. 0 = the plain game. */
+  calm?: number;
 }
 
 export interface WheelState {
@@ -212,6 +214,7 @@ export class Car {
     if (!this.reverse && st.speed < 1 && brake > 0.1 && throttle < 0.1) this.reverse = true;
     if (this.reverse && throttle > 0.1 && brake < 0.1 && st.speed > -1.5) this.reverse = false;
     if (this.reverse) [throttle, brake] = [brake, throttle];
+    const calm = this.assists.calm ?? 0;
 
     // ---- Steering.
     const wish = clamp(input.steer, -1, 1);
@@ -270,6 +273,8 @@ export class Car {
     if (throttle < 0.05 && driven > 2) drive = -t.engineBrake * ratio * Math.min(1, driven / 15);
     if (this.reverse) drive *= -0.55;
     if (input.handbrake) drive *= 0.35;
+    // Driving help: a car that slides with spinning wheels gets less power until it grips again.
+    if (calm > 0 && drive > 0) drive *= 1 - 0.85 * calm * smoothstep(0.14, 0.5, Math.abs(drift)) * (input.handbrake ? 0 : 1);
     // In the air the driver lifts, otherwise the wheels race to the limiter.
     if (st.airborne > 0.05 && drive > 0) drive *= 0.12;
 
@@ -306,7 +311,7 @@ export class Car {
       if (this.assists.stability && w.contact) {
         // Traction and lock-up control, as far as the assist allows slip.
         const rel = (w.omega * radius - vLong) / Math.max(Math.abs(vLong), 5);
-        if (axle * rel > 0) axle *= 1 - 0.92 * smoothstep(t.tractionSlip * 0.6, t.tractionSlip * 1.4, Math.abs(rel));
+        if (axle * rel > 0) { const slip = t.tractionSlip * (1 - 0.62 * calm); axle *= 1 - 0.92 * smoothstep(slip * 0.6, slip * 1.4, Math.abs(rel)); }
         if (rel * Math.sign(vLong) < 0) brakeTorque *= 1 - 0.85 * smoothstep(0.18, 0.45, Math.abs(rel));
       }
       if (input.handbrake && !front) brakeTorque += t.handbrakeTorque / 2;
@@ -362,14 +367,16 @@ export class Car {
       this.body.setAngvel(add(w, change), true);
     }
     if (this.assists.stability && grounded >= 2 && st.speed > 4) {
-      const limit = (t.stabilityAngle * Math.PI) / 180;
-      const excess = Math.abs(drift) - limit * (input.handbrake ? 1.6 : 1);
+      const limit = ((t.stabilityAngle * Math.PI) / 180) * (1 - 0.6 * calm);
+      const excess = Math.abs(drift) - limit * (input.handbrake ? 1.6 + 2 * calm : 1);
       const yaw = dot(st.angular, up);
       // drift > 0: the car slides to its left, the nose has turned too far right.
       if (excess > 0 && yaw * drift < 0) {
-        const calm = Math.min(1, t.stabilityYaw * excess * 14 * dt);
-        this.body.setAngvel(sub(st.angular, scale(up, yaw * calm)), true);
+        const catching = Math.min(1, t.stabilityYaw * (1 + 2 * calm) * excess * 14 * dt);
+        this.body.setAngvel(sub(st.angular, scale(up, yaw * catching)), true);
       }
+      // Driving help: like braking single wheels, it also brings the nose back.
+      if (excess > 0 && calm > 0 && !input.handbrake) this.body.setAngvel(add(this.body.angvel(), scale(up, Math.sign(drift) * Math.min(excess, 0.5) * 9 * calm * dt)), true);
     }
 
     st.throttle = throttle;
