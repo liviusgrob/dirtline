@@ -103,7 +103,7 @@ kbd { display: inline-block; font: 600 .82em/1.45 Barlow, Arial, sans-serif; pad
 .options { display: flex; background: var(--panel); border-radius: .16rem; } .options button { min-width: 3.7rem; padding: .75rem .8rem; font-weight: 600; text-align: center; border-radius: .16rem; } .options button:hover { color: var(--sun); } .options .chosen { background: var(--ink); color: var(--deep) !important; }
 .do { padding: .75rem 1.3rem; font-weight: 600; background: var(--panel); border-radius: .16rem; outline: none; } .do:hover, .do.on, .setting > .do:last-child:not([data-row]) { background: var(--hot); }
 .panel .hints { left: 2.6rem; right: 0; bottom: 0; padding: 1.2rem 0 2.1rem; background: var(--deep); }
-.keys { position: relative; border-collapse: collapse; width: 100%; outline: none; } .keys th { text-align: left; color: var(--soft); font-weight: 500; } .keys th, .keys td { padding: .55rem .6rem .55rem 0; border-bottom: 1px solid var(--line); } .keys td:first-child { font-weight: 600; } .keys.on::before { display: none; }
+.keys { position: relative; border-collapse: collapse; width: 100%; outline: none; } .keys th { text-align: left; color: var(--soft); font-weight: 500; } .keys th, .keys td { padding: .42rem .6rem .42rem 0; border-bottom: 1px solid var(--line); } .keys td:first-child { font-weight: 600; } .keys.on::before { display: none; }
 .credits p { margin: 1.1rem 0; color: var(--soft); } .credits small { display: block; font-size: .9rem; } .credits a { color: var(--ink); font-weight: 600; outline: none; } .credits a.on { color: var(--sun); } .credits .do { margin-top: .8rem; }
 
 /* A slanted panel that hides the change of scene. */

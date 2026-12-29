@@ -173,7 +173,7 @@ export class Gates {
     g.translate(-middle.x, -middle.y, -middle.z).rotateX(Math.PI / 2).scale(1.1, 1.3, 1.1);
     const old = files[0]!.material as MeshStandardMaterial;
     this.tyres = this.many(g, lighting.setup(new MeshStandardMaterial({ map: old.map, roughness: 0.9 })), GATES * 12);
-    for (let i = 0; i < GATES * 12; i++) this.tyres.setColorAt(i, i % 3 === 1 ? new Color(3.3, 3.1, 2.8) : new Color(3.4, 0.55, 0.12));
+    for (let i = 0; i < GATES * 12; i++) this.tyres.setColorAt(i, i % 3 === 1 ? new Color(8, 7.6, 6.8) : new Color(8.5, 1.5, 0.22));
   }
 
   private many(g: BufferGeometry, m: Material, n: number): InstancedMesh {
