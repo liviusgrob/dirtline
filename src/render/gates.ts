@@ -172,7 +172,7 @@ export class Gates {
     const middle = g.boundingBox!.getCenter(new Vector3());
     g.translate(-middle.x, -middle.y, -middle.z).rotateX(Math.PI / 2).scale(1.1, 1.3, 1.1);
     const old = files[0]!.material as MeshStandardMaterial;
-    this.tyres = this.many(g, lighting.setup(new MeshStandardMaterial({ map: old.map, roughness: 0.9 })), GATES * 12);
+    this.tyres = this.many(g, lighting.setup(new MeshStandardMaterial({ map: old.map, roughness: 0.9 }), undefined, 2), GATES * 12);
     for (let i = 0; i < GATES * 12; i++) this.tyres.setColorAt(i, i % 3 === 1 ? new Color(8, 7.6, 6.8) : new Color(8.5, 1.5, 0.22));
   }
 

@@ -6,7 +6,10 @@
 //   - new shader programs, textures and buffers
 //   - new pairs of shader and vertex layout or target: the Windows driver
 //     translates a shader again for each of them, at the moment of drawing
-// The same for a visit from the start screen through the Rally School to a race.
+// The same for a visit from the start screen through the Rally School, over to the
+// other track for its last race, to the menu, a race and the practice of a bend.
+// `slowest` is the real time the processor spent on one frame, without drawing:
+// `open` while the picture can be seen, `behind` while the curtain covers it.
 //   npm run build && npm run check:hitches [-- "bench=1&q=high"]
 import { launch, serve } from './chrome.mjs';
 
@@ -16,8 +19,9 @@ const server = await serve(port);
 
 /** Runs in the page before anything else. */
 function spy() {
-  const log = window.spy = { driving: false, made: {}, seen: new Set(), late: {}, frames: 0, startedCovered: null };
+  const log = window.spy = { driving: false, made: {}, seen: new Set(), late: {}, frames: 0, slowest: { open: 0, behind: 0 }, marks: {}, startedCovered: null };
   let time = 0;
+  const clock = performance.now.bind(performance);
   performance.now = () => time;
   const queue = [];
   window.requestAnimationFrame = (f) => queue.push(f);
@@ -29,7 +33,12 @@ function spy() {
     time += 1000 / 60;
     if (log.driving) log.frames++;
     const now = queue.splice(0);
+    const began = clock(), curtain = document.querySelector('.curtain:not([hidden])');
+    // As the player last saw it, not as this frame leaves it.
+    const kind = curtain && parseFloat(curtain.style.getPropertyValue('--x')) === 0 ? 'behind' : 'open';
     for (const f of now) f(time);
+    const took = clock() - began;
+    if (log.driving && took > log.slowest[kind]) { log.slowest[kind] = Math.round(took); log.marks[kind] = `at ${(time / 1000).toFixed(1)} s`; }
   };
   channel.port2.postMessage(0);
 
@@ -80,6 +89,13 @@ async function visit(page) {
   await wait(400);
   await page.keyboard.up('KeyA');
   await page.keyboard.up('KeyW');
+  // On to the last race of the school, which is on the other track.
+  await page.evaluate(() => { const s = window.dirtline.school; while (s.index < 7) s.skip(); s.tries = 5; });
+  await press('Enter');
+  await page.waitForFunction(() => !window.dirtline.school && window.dirtline.race.field.length === 4 && window.dirtline.race.phase === 'race', null, { timeout: 60000 });
+  await page.keyboard.down('KeyW');
+  await wait(200);
+  await page.keyboard.up('KeyW');
   await press('Escape');
   await wait(90);
   await press('ArrowRight', 'ArrowDown', 'ArrowDown', 'ArrowRight', 'ArrowRight', 'ArrowUp', 'ArrowUp', 'Enter');
@@ -114,8 +130,8 @@ try {
     if (query.includes('bench')) await page.waitForSelector('.result pre', { timeout: 80000 });
     else if (query.includes('visit')) await visit(page);
     else await page.waitForFunction(() => window.spy.frames > 2400, null, { timeout: 100000 });
-    const { made, late, frames, startedCovered } = await page.evaluate(() => window.spy);
-    console.log(`\n${query}: ${frames} frames; created while driving:`, made, 'first drawn while driving:', late, `loading screen still visible at the start: ${startedCovered}`);
+    const { made, late, frames, startedCovered, slowest, marks } = await page.evaluate(() => window.spy);
+    console.log(`\n${query}: ${frames} frames; created while driving:`, made, 'first drawn while driving:', late, `loading screen still visible at the start: ${startedCovered}; slowest frame in ms:`, slowest, marks);
     if (errors.length) console.log('errors:', errors);
     bad ||= errors.length > 0 || startedCovered || Object.keys(made).length > 0 || Object.keys(late).length > 0;
     await browser.close();

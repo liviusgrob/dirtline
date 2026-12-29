@@ -89,14 +89,14 @@ export class Props {
     shapes[0]!.computeBoundingBox();
     const box = shapes[0]!.boundingBox!;
     const old = src[0]!.material as MeshStandardMaterial;
-    const mat = lighting.setup(new MeshStandardMaterial({ map: old.map, normalMap: old.normalMap, roughness: 0.95, color: 0xffffff }));
+    const mat = lighting.setup(new MeshStandardMaterial({ map: old.map, normalMap: old.normalMap, roughness: 0.95, color: 0xffffff }), undefined, 2.6);
     const rnd = makeRng(8);
     const list: Thing[] = [];
     for (const it of items) {
       if (it.type !== 'tyres') continue;
       const paint = Math.floor(it.n / 3) % 2 === 0 ? new Color(3.4, 3.2, 2.9) : new Color(3.2, 0.42, 0.18);
       for (let k = 0; k < 3; k++) {
-        const c = k === 1 ? new Color(0.95, 0.9, 0.82) : paint.clone().multiplyScalar(0.75 + 0.3 * rnd());
+        const c = k === 1 ? new Color(1.5, 1.42, 1.3) : paint.clone().multiplyScalar(0.75 + 0.3 * rnd());
         list.push({ m: new Matrix4().compose(new Vector3(it.x + (rnd() - 0.5) * 0.09, it.y + 0.1 + k * 0.235, it.z + (rnd() - 0.5) * 0.09), yawOf(rnd() * 6.28), new Vector3(1, 1, 1)), c, shape: 0 });
       }
     }

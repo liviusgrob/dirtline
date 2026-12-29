@@ -20,7 +20,7 @@ export const LOOK = {
   /** Extra light from the sky; a clear sky alone leaves shadows very dark. */
   skyBoost: 1.35,
   /** Light the ground and the dust throw back at a car. Only where the sun does not reach, so the shape stays. */
-  carFill: new Color(1.0, 0.86, 0.7).multiplyScalar(1.45),
+  carFill: new Color(1.0, 0.86, 0.7).multiplyScalar(1.05),
   /** The same for everything else that is in the shade: from the sky and the bright ground. */
   shadeFill: new Color(0.94, 0.97, 1.0).multiplyScalar(0.34),
   fogDensity: 0.0013,

@@ -432,9 +432,8 @@ function groundMaterial(lighting: Lighting, a: Texture, b: Texture, noise: Textu
           reflectedLight.indirectSpecular *= groundAo * 0.6;
           reflectedLight.directDiffuse *= mix(1.0, groundAo, 0.45);`);
     },
-  });
+  }, 0.75);
 }
-
 
 /** Runway and apron: plates with grass in the joints, cracks, tar, rubber and the faded signs of the runway. */
 function airfieldPaint(slabs: Track['slabs']): { head: string; weights: string; concrete: string; lines: string } {

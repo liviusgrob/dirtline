@@ -221,7 +221,7 @@ export class Airfield {
     add(this.solid, lighting.setup(new MeshStandardMaterial({ map, vertexColors: true, roughness: 0.72 }), dusty(0.08)));
     add(this.glass, lighting.setup(new MeshStandardMaterial({ color: 0x0d1a20, roughness: 0.12, metalness: 0.25 })));
     add(this.metal, lighting.setup(new MeshStandardMaterial({ map: metalPicture(), vertexColors: true, roughness: 0.62, side: DoubleSide }), dusty(0.08)));
-    add(this.boards, lighting.setup(new MeshStandardMaterial({ map: signs(), vertexColors: true, roughness: 0.75 }), dusty(0.015)));
+    add(this.boards, lighting.setup(new MeshStandardMaterial({ map: signs(), vertexColors: true, roughness: 0.75 }), { key: 'lesson-signs', apply(shader) { dusty(0.015).apply(shader); shader.fragmentShader = shader.fragmentShader.replace('#include <aomap_fragment>', '#include <aomap_fragment>\nreflectedLight.indirectSpecular *= 0.25; reflectedLight.directSpecular *= 0.3;'); } }, 1.6));
     add(this.cloth, lighting.setup(new MeshStandardMaterial({ map, vertexColors: true, roughness: 0.8, side: DoubleSide }), { key: 'cloth', apply(shader) {
       shader.uniforms.uWind = wind;
       // aLow: metres from the pole. The far end flutters.

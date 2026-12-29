@@ -91,7 +91,7 @@ export class Lighting {
             float w = fract(u), up = degrees(asin(clamp(d.y, 0.0, 1.0)));
             // Land in the photograph reaches up to here.
             float hills = max(1.0 - smoothstep(0.30, 0.335, w), smoothstep(0.69, 0.76, w));
-            float land = mix(3.2, 15.5, hills);
+            float land = mix(3.2 + 3.0 * smoothstep(0.30, 0.33, w) * (1.0 - smoothstep(0.40, 0.47, w)), 15.5, hills);
             vec3 sky = photo(w, up < 2.0 * land ? land + up * up / (4.0 * land) : up);
             float round = w > 0.5 ? w - 1.0 : w; // the photograph ends in the middle of the hills
             sky += hills * (1.25 * clouds(round * 2.6 + 0.18, up * 0.92 + 1.2) + 1.0 * clouds(0.4 - round * 4.7, up * 1.75 + 1.0) * (1.0 - smoothstep(8.0, 10.5, up)));
@@ -131,15 +131,16 @@ export class Lighting {
   }
 
   /** Every lit material has to pass through here, or it gets no shadows. */
-  setup<T extends Material>(material: T, patch?: ShaderPatch): T {
+  /** `shade` = how much of `LOOK.shadeFill` it gets: more for black things, less for the ground they stand on. */
+  setup<T extends Material>(material: T, patch?: ShaderPatch, shade = 1): T {
     this.csm.setupMaterial(material);
     const base = material.onBeforeCompile;
     material.onBeforeCompile = (shader, renderer) => {
       base.call(material, shader, renderer);
-      addHaze(shader);
+      addHaze(shader, shade);
       patch?.apply(shader);
     };
-    material.customProgramCacheKey = () => patch?.key ?? 'plain';
+    material.customProgramCacheKey = () => `${patch?.key ?? 'plain'}-${shade}`;
     return material;
   }
 
@@ -223,7 +224,7 @@ function installHaze(sun: Vector3): void {
 
 export const hazeGlsl = (): string => HAZE;
 
-function addHaze(shader: WebGLProgramParametersWithUniforms): void {
+function addHaze(shader: WebGLProgramParametersWithUniforms, shade: number): void {
   shader.vertexShader = shader.vertexShader
     .replace('#include <common>', '#include <common>\nvarying vec3 vHaze;')
     .replace('#include <project_vertex>', '#include <project_vertex>\nvHaze = transpose(mat3(viewMatrix)) * mvPosition.xyz;');
@@ -233,7 +234,7 @@ function addHaze(shader: WebGLProgramParametersWithUniforms): void {
     { // No shade out of doors is black. Only where the sun does not reach, so the picture keeps its contrast.
       vec3 fa = max(diffuseColor.rgb, vec3(0.02));
       float lit = dot(reflectedLight.directDiffuse / fa, vec3(0.33));
-      reflectedLight.indirectDiffuse += fa * ${vec(LOOK.shadeFill)} * (1.0 - smoothstep(0.05, 0.9, lit)); }
+      reflectedLight.indirectDiffuse += fa * ${vec(LOOK.shadeFill)} * ${f(shade)} * (1.0 - smoothstep(0.05, 0.9, lit)); }
     #include <aomap_fragment>`)
     .replace('#include <opaque_fragment>', /* glsl */`#include <opaque_fragment>
     { float hd = length(vHaze); 

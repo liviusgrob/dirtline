@@ -1,7 +1,8 @@
 // Draw calls and triangles of whole frames, shadows and post-processing included,
 // with eight cars at many moments and from every camera. Fails above the budget.
 // The window has the shape of the laptop of Livius: a wider picture shows more.
-//   npm run build && npm run check:budget [-- --q medium --calls 400 --triangles 1500000 --size 480x252]
+//   npm run build && npm run check:budget [-- --q medium --calls 400 --triangles 1500000 --size 480x252 --school 1]
+// `--school 1`: the same on the ground of the Rally School.
 import { launch, serve } from './chrome.mjs';
 
 const args = process.argv.slice(2);
@@ -9,7 +10,8 @@ const opt = (name, fallback) => { const i = args.indexOf(`--${name}`); return i 
 const quality = opt('q', 'medium');
 const limit = { calls: Number(opt('calls', 400)), triangles: Number(opt('triangles', 1.5e6)) };
 const [width, height] = opt('size', '480x252').split('x').map(Number);
-const port = 4188;
+const school = opt('school', '') === '1' ? '&school=1' : '';
+const port = Number(opt('port', 4188));
 const server = await serve(port);
 let bad = false;
 try {
@@ -20,7 +22,7 @@ try {
     const page = await browser.newPage({ viewport: { width, height } });
     // Only counted, not drawn: there is no graphics card here, and the numbers come from three.js.
     await page.addInitScript(() => { for (const f of ['drawElements', 'drawArrays', 'drawElementsInstanced', 'drawArraysInstanced']) WebGL2RenderingContext.prototype[f] = () => {}; });
-    await page.goto(`http://localhost:${port}/?shot=1&t=1&cam=${cam}&place=${place}&q=${quality}`);
+    await page.goto(`http://localhost:${port}/?shot=1&t=1&cam=${cam}&place=${place}&q=${quality}${school}`);
     await page.waitForFunction(() => document.title !== 'DIRTLINE', null, { timeout: 120000 });
     return page.evaluate(({ cam, place, moments }) => {
       const { run, draw, renderer } = window.dirtline;
@@ -30,7 +32,7 @@ try {
       return { camera: cam, place, frames: calls.length, 'calls mean': Math.round(mean(calls)), 'calls max': Math.max(...calls), 'triangles mean': Math.round(mean(triangles)), 'triangles max': Math.max(...triangles) };
     }, { cam, place, moments: cam === 'track' ? 36 : 18 });
   }));
-  console.log(`quality ${quality}, eight cars, one lap, ${width} × ${height}`);
+  console.log(`${school ? 'Falkenried' : 'Lindenhof'}, quality ${quality}, eight cars, one lap, ${width} × ${height}`);
   console.table(rows);
   bad = rows.some((r) => r['calls max'] > limit.calls || r['triangles max'] > limit.triangles);
   console.log(bad ? 'over the budget' : `within ${limit.calls} draw calls and ${limit.triangles / 1e6} M triangles`);
