@@ -120,6 +120,18 @@ Echte Spieler im Race-Modus, die KI füllt leere Plätze. Watch zeigt laufende R
 
 Eine nach der anderen, in anderen Naturumgebungen: Wüste, Küste mit GT-Autos, Nachtrennen. Längen und Vorgaben stehen in `CLAUDE.md` unter «Strecken». Jede bekommt eigenes Licht, eigene Umgebung und eigene Fahrzeugklasse. Auf Asphalt gibt es Reifenrauch statt Schotterstaub. Den Plan jeder Strecke gibt Livius vor dem Bau frei.
 
+Naturumgebungen, je ein Karriere-Kapitel (Livius, 29.12.2026):
+
+| Umgebung | Stand |
+|---|---|
+| Wald | steht, das ist Lindenhof |
+| Wüste | offen |
+| Regenwald | offen |
+| Küste | offen |
+| Schnee | offen |
+
+Weitere Ideen, noch ohne Entscheid: Vulkan, Canyon bei Nacht, Steinbruch, Savanne. Vor Block 6 wird nichts davon gebaut. «Falkenried» gehört nur zur Rally School und ist kein Kapitel.
+
 ## Block 7: PC-Version
 
 Nur Windows, mit mehr Grafik und zum Verkauf. Lancia und BMW werden vorher durch eigene, erfundene Autos ersetzt. Sie entsteht aus der Ausgabe «full», die Web-Version bleibt als «demo».

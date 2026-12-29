@@ -1,6 +1,6 @@
 # Streckenplan Rally School
 
-**Stand:** 29.12.2026, wartet auf die Freigabe von Livius. Bis dahin steht nur dieser Plan (`TRAINING` in `src/sim/training.ts`), gebaut ist nichts.
+**Stand:** von Livius freigegeben am 29.12.2026. Die Masse stehen in `TRAINING` und `STRETCHES` in `src/sim/training.ts`.
 
 ![Plan von oben mit Höhenprofil und Tempo](plans/training.png)
 
