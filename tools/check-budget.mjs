@@ -23,7 +23,11 @@ try {
     // Only counted, not drawn: there is no graphics card here, and the numbers come from three.js.
     await page.addInitScript(() => { for (const f of ['drawElements', 'drawArrays', 'drawElementsInstanced', 'drawArraysInstanced']) WebGL2RenderingContext.prototype[f] = () => {}; });
     await page.goto(`http://localhost:${port}/?shot=1&t=1&cam=${cam}&place=${place}&q=${quality}${school}`);
-    await page.waitForFunction(() => document.title !== 'DIRTLINE', null, { timeout: 120000 });
+    const errors = [];
+    page.on('pageerror', (e) => errors.push(e.message));
+    page.on('console', (m) => { if (m.type() === 'error') errors.push(m.text().slice(0, 300)); });
+    await page.waitForFunction(() => document.title === 'shot ready' || document.title === 'failed', null, { timeout: 120000 });
+    if (await page.title() !== 'shot ready' || await page.evaluate(() => window.dirtline.renderer.getContext().isContextLost())) throw new Error(`${cam} ${place}: nothing to count. ${errors.join(' ')}`);
     return page.evaluate(({ cam, place, moments }) => {
       const { run, draw, renderer } = window.dirtline;
       const calls = [], triangles = [];
@@ -34,6 +38,8 @@ try {
   }));
   console.log(`${school ? 'Falkenried' : 'Lindenhof'}, quality ${quality}, eight cars, one lap, ${width} × ${height}`);
   console.table(rows);
+  // A camera that counted nothing has not passed.
+  if (rows.some((r) => !(r['calls mean'] > 20))) throw new Error('a view without draw calls');
   bad = rows.some((r) => r['calls max'] > limit.calls || r['triangles max'] > limit.triangles);
   console.log(bad ? 'over the budget' : `within ${limit.calls} draw calls and ${limit.triangles / 1e6} M triangles`);
   await browser.close();
