@@ -156,7 +156,7 @@ export const LESSONS: Lesson[] = [
   },
   {
     id: 'jump', text: 'Hold {gas} and keep the wheels straight over the jump', keys: ['gas'], good: 'Straight and long', hint: 'Only {gas}, no steering in the air', off: 'Crooked: point the car straight before you take off', spin: 'Crooked: no steering in the air',
-    from: 218, d: 1, speed: 19, aids: { steer: 0.8 }, more: { steer: 0.95 },
+    from: 218, d: 1, speed: 19, aids: { line: 'none', steer: 0.8 }, more: { line: 'none', steer: 0.95 },
     begin: () => {
       let flown = 0, landed = 0;
       return (l) => {
