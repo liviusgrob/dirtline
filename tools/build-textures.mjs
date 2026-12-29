@@ -182,6 +182,22 @@ async function sky() {
     }
   }
 
+  // Sky colours smeared over the land behind those trees leave streaks. The hill
+  // left of the gap runs down to the plain the way the one on the right side of the
+  // picture does, so that one closes the gap, mirrored and in the light of this side.
+  const LAND = [Math.round(H * 0.422), Math.round(H * 0.431)], SPAN = 1690, SOURCE = 8090;
+  const from = Float32Array.from(data.subarray(LAND[0] * W * 4, Math.round(H * 0.6) * W * 4));
+  const tint = (x) => { const c = [0, 0, 0]; for (let y = LAND[0] - 40; y < LAND[0]; y++) for (let k = 0; k < 3; k++) c[k] += data[(y * W + x) * 4 + k]; return c; };
+  for (let x = X0 - FEATHER; x < X0 + SPAN; x++) {
+    const sx = SOURCE - (x - X0);
+    const here = tint(x), there = tint(sx);
+    const side = Math.min(1, (x - X0 + FEATHER) / FEATHER, (X0 + SPAN - x) / FEATHER);
+    for (let y = LAND[0]; y < Math.round(H * 0.6); y++) {
+      const w = side * Math.min(1, (y - LAND[0]) / (LAND[1] - LAND[0])) * Math.min(1, (Math.round(H * 0.6) - y) / 120);
+      for (let k = 0; k < 3; k++) { const i = (y * W + x) * 4 + k; data[i] = data[i] * (1 - w) + from[((y - LAND[0]) * W + sx) * 4 + k] * (here[k] / there[k]) * w; }
+    }
+  }
+
   // Rows from the zenith to 12° below the horizon, brightness range 0..16 in a 1/2.2 curve.
   const rows = Math.round(H * (102 / 180));
   const RANGE = 16;

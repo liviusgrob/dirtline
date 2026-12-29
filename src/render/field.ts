@@ -35,6 +35,8 @@ export interface FieldOptions {
   casterDepth?: Material;
   /** Opaque things nearest the lens are drawn first. */
   order?: number;
+  /** How strongly a long lens brings them closer, see `nearness`. */
+  lens?: number;
 }
 
 interface Cell { ball: Sphere; matrices: Float32Array[]; colors: Float32Array[]; level: number; amount: number }
@@ -96,9 +98,10 @@ function send(p: Pack, count: number): void {
 /**
  * How much closer a long lens brings things, 1 = the lens of the chase camera.
  * A little less than it really does: the picture of a long lens is full of far
- * things, all of them at full detail would break the budget.
+ * things, all of them at full detail would break the budget. `power` = 1 would
+ * be the full effect. Trees stand against the sky and need more of it.
  */
-export const nearness = (camera: PerspectiveCamera): number => (Math.tan((camera.fov * Math.PI) / 360) / 0.577) ** 0.8;
+export const nearness = (camera: PerspectiveCamera, power = 0.65): number => (Math.tan((camera.fov * Math.PI) / 360) / 0.577) ** power;
 
 export class Field {
   readonly group = new Group();
@@ -108,9 +111,11 @@ export class Field {
   private readonly casters: (Pack[] | null)[];
   private readonly castKeys = [-1, -1, -1];
   private readonly shapes: number;
+  private readonly lens: number | undefined;
 
   constructor(things: Thing[], o: FieldOptions) {
     this.levels = o.levels;
+    this.lens = o.lens;
     this.shapes = o.levels[0]!.shapes.length;
     const totals = new Array<number>(this.shapes).fill(0);
     const sorted = new Map<string, Thing[]>();
@@ -155,7 +160,7 @@ export class Field {
 
   /** `detail` stretches all distances; a long lens brings far things close. */
   update(camera: PerspectiveCamera, frustum: Frustum, detail: number): void {
-    const zoom = nearness(camera) / detail;
+    const zoom = nearness(camera, this.lens) / detail;
     const { x, y, z } = camera.position;
     let stale = false;
     for (const c of this.cells) {

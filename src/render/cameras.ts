@@ -37,6 +37,8 @@ export function toLens(track: Track): (x: number, z: number) => number {
 
 export class CameraRig {
   mode: CameraName = 'chase';
+  /** Metres the chase camera sits higher, to see the line on the road past the car. */
+  lift = 0;
   /** True right after a cut. */
   cut = true;
   private readonly camera: PerspectiveCamera;
@@ -92,7 +94,7 @@ export class CameraRig {
     const back = 5.0 + 0.5 * smoothstep(8, 34, speed);
     const target = pos.clone().addScaledVector(this.heading, -back).sub(pull);
     const ground = this.track.height(target.x, target.z);
-    const y = Math.max(pos.y + 1.72, ground + 0.75);
+    const y = Math.max(pos.y + 1.72 + this.lift, ground + 0.75);
     if (this.cut) cam.position.set(target.x, y, target.z);
     cam.position.x = target.x;
     cam.position.z = target.z;

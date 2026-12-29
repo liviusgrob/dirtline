@@ -1,16 +1,16 @@
 # DIRTLINE, Zusammenfassung zum Weitergeben
 
-Entwurf vom 28.12.2026. Zeilen mit ⏳ hängen noch vom Test von Livius ab.
+Stand 29.12.2026, nach Block 1. Zeilen mit ⏳ hängen noch vom Test von Livius ab.
 
 **Was es ist:** ein Rallycross-Rennspiel für den Browser. Man fährt gegen sieben KI-Fahrer oder schaut acht KI-Fahrern zu. Spielbar unter https://liviusgrob.github.io/dirtline/.
 
-**Was fertig ist:** Phase 0 (Assets), Phase 1 (Fahren und Look) und Phase 2 (das Rennen) sind gebaut. Eine Strecke von 1,2 km mit Joker Lap, sechs Runden, zwei Autos, acht Fahrer mit eigenem Charakter, drei Schwierigkeitsgrade, Bestzeit und Geist. In 200 Testrennen ohne Grafik sind alle Ziele für spannende Rennen erfüllt.
+**Was fertig ist:** Phase 0 (Assets), Phase 1 (Fahren und Look), Phase 2 (das Rennen) und Block 1 (Tutorial, Fahrhilfen, automatische Schwierigkeit) sind gebaut. Eine Strecke von 1,2 km mit Joker Lap, sechs Runden, zwei Autos, acht Fahrer mit eigenem Charakter, automatische Schwierigkeit, Bestzeit und Geist. In 200 Testrennen ohne Grafik sind alle Ziele für spannende Rennen erfüllt.
 
-- ⏳ 60 fps auf dem Laptop, letzter Wert 57,2 fps vor den neuen Autos
-- ⏳ Fahrgefühl mit den neuen, kleineren Autos
+- Phase 2 ist abgenommen, der Laptop erreicht 59,5 fps mit acht Autos auf `medium`
+- ⏳ Tutorial, Fahrhilfen und Schwierigkeit mit echten Spielern
 - ⏳ Einrichtung unter Windows, noch nie ausprobiert
 
-**Was fehlt:** TV-Regie und Wiederholungen (Phase 3), Ton, Menüs und Handy (Phase 4), drei weitere Strecken und Meisterschaft (Phase 5).
+**Was fehlt:** Trennung in Demo und Vollversion, Garage, Ton und TV-Regie, Karriere, Multiplayer, neue Strecken und die PC-Version, in dieser Reihenfolge nach `docs/ROADMAP.md`.
 
 **Wie es weitergeht:** Das Projekt zieht auf den Windows-PC von Livius um. Dort entsteht eine PC-Version zum Verkauf, die Web-Version bleibt als Demo.
 

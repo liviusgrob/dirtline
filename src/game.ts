@@ -5,13 +5,19 @@ import { Matrix4, PCFShadowMap, PerspectiveCamera, Quaternion, Scene, Vector3, W
 import { NEUTRAL, type CarInput, type CarState, type Damage } from './sim/car.ts';
 import { ghostAt, Recorder, type GhostLap } from './sim/ghost.ts';
 import { circuitItems, obstaclesFrom } from './sim/layout.ts';
+import { LESSONS, School } from './sim/lessons.ts';
+import { Driver } from './sim/driver.ts';
 import { lerp } from './sim/math.ts';
-import { RACERS, type Difficulty } from './sim/racers.ts';
-import { Race } from './sim/race.ts';
+import { lastBend, Practice } from './sim/practice.ts';
+import { RACERS } from './sim/racers.ts';
+import { Race, type RaceOptions } from './sim/race.ts';
 import { isCar, type CarId } from './cars/index.ts';
 import { DT, initPhysics } from './sim/sim.ts';
+import { helpFor, outcomeOf, rate, strengthFor } from './sim/skill.ts';
 import { RALLYCROSS, Track } from './sim/track.ts';
 import { applyTuning, defaultTuning } from './sim/tuning.ts';
+import { helpOf, loadProfile, saveProfile } from './profile.ts';
+import { AIDS, type AidLevel } from './sim/aids.ts';
 import { loadAssets } from './render/assets.ts';
 import { CAMERAS, CAMERA_LABEL, CameraRig, type CameraName } from './render/cameras.ts';
 import { Effects } from './render/effects.ts';
@@ -19,6 +25,7 @@ import { Fields } from './render/field.ts';
 import { Fleet } from './render/fleet.ts';
 import { StartGate } from './render/gate.ts';
 import { Ground, noiseTexture } from './render/ground.ts';
+import { Guide } from './render/guide.ts';
 import { Lighting } from './render/lighting.ts';
 import { sunDirection } from './render/look.ts';
 import { Plants, treeSpots, wind } from './render/plants.ts';
@@ -28,7 +35,8 @@ import { AutoResolution, GpuClock } from './render/resolution.ts';
 import { Bench } from './ui/bench.ts';
 import { Input, type Action } from './ui/input.ts';
 import { PauseMenu, Stats, TuningMenu } from './ui/hud.ts';
-import { RaceHud, ResultPanel, StartMenu, walk } from './ui/raceui.ts';
+import { HELP_LABEL, nextHelp, RaceHud, ResultPanel, StartMenu, walk } from './ui/raceui.ts';
+import { SchoolBoard } from './ui/school.ts';
 
 export const QUALITIES = ['auto', 'low', 'medium', 'high'] as const;
 /** `auto` is the picture of `medium` with a resolution that follows the frame rate. */
@@ -67,9 +75,12 @@ export interface Options {
   orbit: number[] | null;
 }
 
+/** `?guest=1`: like somebody who has never been here; nothing is read or kept. */
+const guest = new URLSearchParams(location.search).get('guest') === '1';
+const loose = new Map<string, string>();
 const store = {
-  get(key: string): string | null { try { return localStorage.getItem(`dirtline.${key}`); } catch { return null; } },
-  set(key: string, value: string): void { try { localStorage.setItem(`dirtline.${key}`, value); } catch { /* private window: settings last for this visit */ } },
+  get(key: string): string | null { if (guest) return loose.get(key) ?? null; try { return localStorage.getItem(`dirtline.${key}`); } catch { return null; } },
+  set(key: string, value: string): void { loose.set(key, value); if (guest) return; try { localStorage.setItem(`dirtline.${key}`, value); } catch { /* private window: settings last for this visit */ } },
 };
 
 export function savedQuality(): Quality {
@@ -139,14 +150,15 @@ export async function start(canvas: HTMLCanvasElement, ui: HTMLElement, options:
   const trees = treeSpots(track, 1, sunDirection(assets.skyInfo));
   const obstacles = obstaclesFrom(items, trees, track);
   const tuning = defaultTuning();
-  const assists = { steering: store.get('steering') !== 'off', stability: store.get('stability') !== 'off' };
+  const assists = { steering: store.get('steering') !== 'off', stability: store.get('stability') !== 'off', calm: 0 };
+  const profile = loadProfile(store);
   if (!options.shot) {
     try { applyTuning(tuning, JSON.parse(store.get('tuning') ?? '{}') as Record<string, unknown>); } catch { /* damaged entry: defaults */ }
   } else assists.steering = assists.stability = true;
   /** Counts up with every race, so no two in a row are the same. */
   let seed = options.shot || options.bench ? options.seed : options.seed + (Number(store.get('races') ?? 0) || 0);
-  const makeRace = (player: number | null, difficulty: Difficulty, car?: CarId): Race => new Race({ track, seed, player, car, difficulty, tuning, obstacles, assists: player === null ? { steering: true, stability: true } : assists });
-  let race = makeRace(null, 'hard');
+  const makeRace = (o: Partial<RaceOptions> = {}): Race => new Race({ track, seed, tuning, obstacles, assists: (o.player ?? null) === null ? { steering: true, stability: true } : assists, ...o });
+  let race = makeRace();
   const count = RACERS.length;
 
   const scene = new Scene();
@@ -165,6 +177,8 @@ export async function start(canvas: HTMLCanvasElement, ui: HTMLElement, options:
   let hero = fleet.cars[0]!;
   const effects = new Effects(track, lighting, noise, assets.stones, options.seed, level.dust, count);
   scene.add(effects.group);
+  const guide = new Guide(track, lighting);
+  scene.add(guide.group);
   const rig = new CameraRig(camera, track);
   rig.set(options.camera);
   const post = new Post(renderer, scene, camera, ...size(), { ao: level.ao, aoHalf: level.aoHalf, aoSamples: level.aoSamples, motionBlur: level.blur, bloom: level.bloom, smaa: level.smaa });
@@ -180,6 +194,16 @@ export async function start(canvas: HTMLCanvasElement, ui: HTMLElement, options:
   const near = (states: CarState[]): CarState[] => states.filter((_, i) => !race.entries[i]!.gone);
   const place = (states: CarState[]): void => states.forEach((s, i) => { const v = fleet.cars[i]!; v.gone = race.entries[i]!.gone; if (!v.gone) v.update(s, race.sim.cars[i]!.hardPointY, track, race.sim.cars[i]!.damage); });
   let ghost: Matrix4 | null = null;
+  /** Chase camera with driving help: high enough to see the line past the roof. */
+  const LIFT = 0.75;
+  /** The line on the road belongs to the player's car, and only while they drive. */
+  const showLine = (states: CarState[]): void => {
+    const { aids, player } = race;
+    const e = player === null ? null : race.entries[player]!;
+    rig.lift = aids && aids.level > 0 ? LIFT : 0;
+    const on = aids && e && hero.index === player && rig.mode !== 'track' && !race.autopilot && e.finished === null && e.out === null;
+    guide.update(on ? { line: aids.spec.line, speed: states[player!]!.speed, s: track.locate(states[player!]!.position.x, states[player!]!.position.z).s, joker: aids.driver.joker, lift: school?.lesson.lift } : null);
+  };
   const draw = (states: CarState[], dt: number, shutter: number): void => {
     place(states);
     rig.update(states[hero.index]!, hero, dt);
@@ -197,15 +221,20 @@ export async function start(canvas: HTMLCanvasElement, ui: HTMLElement, options:
     fields.update(camera, lighting.shadows);
     fleet.update(camera, fields.frustum, lighting.shadows, hero, rig.inside && !options.orbit, dt, ghost);
     ground.update(camera, level.detail);
+    showLine(states);
     effects.render(camera, near(states));
     renderer.info.reset();
     post.render(fleet.cars, shutter);
   };
 
+  /** At most one of the two: the tutorial, or one bend alone. */
+  let school: School | null = null;
+  let practice: Practice | null = null;
+
   const debug = {
     /** True once the cars are free to move. */
     started: false,
-    get race() { return race; }, get sim() { return race.sim; }, get hero() { return hero; }, camera, rig, scene, effects, renderer, fleet, post,
+    get race() { return race; }, get school() { return school; }, get practice() { return practice; }, profile, get sim() { return race.sim; }, get hero() { return hero; }, camera, rig, scene, effects, renderer, fleet, post,
     draw: () => draw(race.sim.cars.map((c) => c.state), 0, 0.5),
     /** Photo mode: lets time pass without drawing. */
     run: (_seconds: number): void => {},
@@ -251,6 +280,8 @@ export async function start(canvas: HTMLCanvasElement, ui: HTMLElement, options:
     fields.warm();
     fleet.warm(hero);
     effects.warm();
+    guide.lay(new Driver(track, tuning, AIDS[4].pace));
+    guide.warm();
     scene.traverse((o) => { if (o.frustumCulled) { o.frustumCulled = false; hidden.push(o); } });
     renderer.setRenderTarget(post.composer.inputBuffer);
     await renderer.compileAsync(scene, camera);
@@ -259,6 +290,7 @@ export async function start(canvas: HTMLCanvasElement, ui: HTMLElement, options:
     await new Promise((r) => setTimeout(r, 20));
     post.render(fleet.cars, 0.5);
     for (const o of hidden) o.frustumCulled = true;
+    guide.gates(null);
     const wanted = rig.mode;
     for (const mode of CAMERAS) {
       rig.set(mode);
@@ -283,6 +315,8 @@ export async function start(canvas: HTMLCanvasElement, ui: HTMLElement, options:
   let choosing = !options.bench;
   let done = false;
   let after = 0;
+  /** The result has been shown with everybody home. */
+  let told = false;
   const previous = race.sim.cars.map((c) => copyState(c.state));
   const current = race.sim.cars.map((c) => copyState(c.state));
   const shown = race.sim.cars.map((c) => copyState(c.state));
@@ -319,45 +353,144 @@ export async function start(canvas: HTMLCanvasElement, ui: HTMLElement, options:
   };
   const snap = (i: number): void => { const c = race.sim.cars[i]!.state; assign(previous[i]!, c); assign(current[i]!, c); effects.jumped(i); if (i === hero.index) { rig.set(rig.mode); post.cut(); } };
   const follow = (i: number): void => { if (hero === fleet.cars[i]) return; hero = fleet.cars[i]!; rig.set(rig.mode); post.cut(); };
-  const begin = (player: number | null, difficulty: Difficulty): void => {
-    seed++;
-    store.set('races', String(seed - options.seed));
+  /** Puts another race under the picture. The old one is thrown away unless `keep` is set. */
+  const change = (next: Race, player: number | null, keep = false): void => {
     const old = race;
     me = player;
-    race = makeRace(player, difficulty, start.car);
+    race = next;
     race.sim.cars.forEach((c, i) => fleet.change(i, c.spec));
-    race.autopilot = auto;
-    old.sim.world.free();
-    done = false;
-    told = false;
-    after = 0;
-    seen = 0;
+    if (!keep) old.sim.world.free();
+    if (race.aids && race.aids.spec.line !== 'none' && laid !== race.aids.driver.commitment) { laid = race.aids.driver.commitment; guide.lay(race.aids.driver); }
     ghost = null;
-    recorder.begin(false);
-    for (const c of fleet.cars) c.dirt = 0.3;
     effects.clear();
     hero = fleet.cars[player ?? race.order[0]!]!;
     race.sim.cars.forEach((_, i) => snap(i));
     rig.set(player === null ? 'track' : rig.mode === 'track' ? 'chase' : rig.mode);
     post.cut();
+  };
+  /** Pace of the driver the line on the road was made for; other tuning makes another line. */
+  let laid = 0;
+  const fresh = (): void => { laid = 0; done = told = aided = rated = false; after = 0; seen = 0; note = ''; recorder.begin(false); for (const c of fleet.cars) c.dirt = 0.3; };
+  /** Leaves whatever is running: lessons, practice with the race behind it, menus. */
+  const clear = (): void => {
+    if (held) { held.race.sim.world.free(); held = null; }
+    school = practice = null;
+    finale = false;
     choosing = false;
+    board.hide();
+    guide.gates(null);
     start.toggle(false);
     result.close();
     input.menu = false;
     setPause(false);
   };
-  const toMenu = (): void => { auto = false; begin(null, 'hard'); choosing = true; start.toggle(true); input.menu = true; };
-  const again = (): void => begin(me, start.difficulty);
+  const begin = (player: number | null): void => {
+    seed++;
+    store.set('races', String(seed - options.seed));
+    clear();
+    const help = helpOf(profile);
+    // The first race begins in the middle of the grid: somebody ahead, somebody behind.
+    change(player === null ? makeRace() : makeRace({ player, car: start.car, strength: strengthFor(profile.driver.rating), help, slot: profile.driver.races === 0 ? 5 : undefined }), player);
+    race.autopilot = auto;
+    aided = auto;
+    fresh();
+  };
+  const toMenu = (): void => { auto = false; hud.say('', 0); begin(null); choosing = true; start.toggle(true); input.menu = true; };
+  const again = (): void => { if (finale) finalRace(); else begin(me); };
+
+  // ---- The tutorial: eight lessons, then a short race.
+  /** The race at the end of the tutorial. */
+  let finale = false;
+  const learn = (): void => {
+    auto = false;
+    clear();
+    school = new School({ track, seed: 1, tuning, obstacles, car: start.car });
+    change(school.race, 0);
+    fresh();
+    cuts = school.cuts;
+    guide.gates(school.lesson.gates ?? null);
+  };
+  const finalRace = (): void => {
+    clear();
+    finale = true;
+    change(makeRace({ player: 0, car: start.car, laps: 1, field: [0, 3, 5, 6], strength: 0, help: 4, slot: 3 }), 0);
+    fresh();
+    hud.say('Last lesson: one lap against three drivers', 5);
+  };
+  const graduate = (finished: boolean): void => { profile.school.seen = true; if (finished) profile.school.done = true; saveProfile(store, profile); };
+  const skip = (): void => { graduate(false); toMenu(); hud.say('You find the lessons again under "How to drive"', 5); };
+
+  // ---- One bend alone, while the race waits.
+  let held: { race: Race; seen: number; hero: number; aided: boolean } | null = null;
+  const drill = (): void => {
+    if (me === null || held) return;
+    const e = race.entries[me]!;
+    held = { race, seen, hero: hero.index, aided };
+    practice = new Practice({ track, seed: 1, bend: lastBend(track, e.at.s), help: race.aids!.level, assists, tuning, obstacles, car: start.car });
+    change(practice.race, 0, true);
+    cuts = practice.cuts;
+    setPause(false);
+  };
+  const back = (): void => {
+    if (!held) return;
+    const { race: wait, seen: news, hero: at, aided: help } = held;
+    held = null;
+    practice = null;
+    board.hide();
+    change(wait, 0);
+    seen = news;
+    aided = help;
+    follow(at);
+    // The race goes on where it stopped, once the player is ready.
+    setPause(true);
+  };
+  /** Moves of the car by the lesson or the practice: the picture has to cut. */
+  let cuts = 0;
+  const moved = (now: number): void => { if (now === cuts) return; cuts = now; snap(0); if (school) guide.gates(school.lesson.gates ?? null); };
+
+  const setHelp = (): void => { profile.settings.help = nextHelp(profile.settings.help); saveProfile(store, profile); };
+  /** Autopilot has driven a part of this race: it says nothing about the player. */
+  let aided = false;
+  let rated = false;
+  /** What the rating changes, said openly on the result. */
+  let note = '';
+  const review = (): void => {
+    const o = outcomeOf(race);
+    if (rated || !o || race.free || finale || aided) return;
+    rated = true;
+    const { driver } = profile;
+    const before = driver.rating, help = helpOf(profile);
+    driver.rating = rate(before, driver.races, o);
+    driver.help = helpFor(driver.rating, driver.help as AidLevel);
+    driver.races++;
+    if (o.place === 1) driver.wins++;
+    saveProfile(store, profile);
+    const pace = driver.rating > before + 1 ? 'faster opponents' : driver.rating < before - 1 ? 'slower opponents' : 'opponents like today';
+    const less = helpOf(profile) - help;
+    note = `Next race: ${pace}${less < 0 ? ', a little less driving help' : less > 0 ? ', a little more driving help' : ''}`;
+  };
+
   const result = new ResultPanel(ui);
-  const start = new StartMenu(ui, race.laps, (store.get('level') as Difficulty | null) ?? 'medium', (d) => { begin(0, d); hud.say('W A S D or arrows, Space handbrake, C camera, R reset', 6); }, () => { begin(null, 'hard'); hud.say('C changes the camera, arrow up and down the driver', 5); }, (d) => store.set('level', d), isCar(store.get('car')) ? store.get('car') as CarId : 'delta', (c) => store.set('car', c));
+  const board = new SchoolBoard(ui);
+  const start = new StartMenu(ui, race.laps, {
+    race: () => { begin(0); hud.say(input.hints === 'gamepad' ? 'RT throttle, LT brake, A handbrake, Y camera, B reset' : 'W A S D or arrows, Space handbrake, C camera, R reset', 6); },
+    watch: () => { begin(null); hud.say('C changes the camera, arrow up and down the driver', 5); },
+    school: learn,
+    help: () => profile.settings.help, helped: setHelp,
+    car: isCar(store.get('car')) ? store.get('car') as CarId : 'delta', chosen: (c) => store.set('car', c),
+  });
   start.toggle(choosing);
   const setPause = (on: boolean): void => { paused = on; menu.toggle(on); input.menu = on || choosing || done; if (!on) { last = performance.now(); stats.restart(); } };
+  const racing = (): boolean => me !== null && !held && !finale && !race.free;
   const menu = new PauseMenu(ui, [
     { label: 'Continue', run: () => setPause(false) },
-    { label: 'Restart race', run: () => again() },
+    { label: 'Back to the race', run: back, when: () => held !== null },
+    { label: 'Practice this bend', run: drill, when: () => racing() && race.phase === 'race' && race.entries[me!]!.out === null && race.entries[me!]!.total > 60 },
+    { label: 'Restart race', run: () => again(), when: () => held === null },
     { label: 'Leave race', run: () => toMenu() },
-    { label: 'Steering help', run: () => flip('steering', 'Steering help'), state: () => (assists.steering ? 'on' : 'off') },
-    { label: 'Stability help', run: () => flip('stability', 'Stability help'), state: () => (assists.stability ? 'on' : 'off') },
+    { label: 'Driving help', run: setHelp, state: () => `${HELP_LABEL[profile.settings.help]}, from the next race` },
+    { label: 'Countersteer assist', run: () => flip('steering', 'Countersteer assist'), state: () => (assists.steering ? 'on' : 'off') },
+    { label: 'Stability assist', run: () => flip('stability', 'Stability assist'), state: () => (assists.stability ? 'on' : 'off') },
     { label: 'Ghost of the best lap', run: () => ghostOn(), state: () => (showGhost ? 'on' : 'off') },
     { label: 'Picture quality', run: nextQuality, state: () => `${savedQuality()} (reloads)` },
   ]);
@@ -375,18 +508,18 @@ export async function start(canvas: HTMLCanvasElement, ui: HTMLElement, options:
     const open = paused ? menu.panel : done ? result.panel : choosing ? start.panel : null;
     if (open && (a === 'up' || a === 'down')) walk(open, a === 'up' ? -1 : 1);
     else if (a === 'confirm') { if (open && document.activeElement instanceof HTMLButtonElement) document.activeElement.click(); }
-    else if (a === 'pause') { if (!choosing && !done) setPause(!paused); }
+    else if (a === 'pause') { if (choosing || done) return; if (school || finale) skip(); else setPause(!paused); }
     else if (a === 'stats') stats.toggle();
     else if (a === 'tuning') tune.toggle();
     else if (paused) return;
     else if (a === 'camera') { rig.set(CAMERAS[(CAMERAS.indexOf(rig.mode) + 1) % CAMERAS.length]!); post.cut(); hud.say(CAMERA_LABEL[rig.mode]); }
     else if (a === 'up' || a === 'down') { if (me === null) drivers(a === 'up' ? -1 : 1); }
     else if (me === null) return;
-    else if (a === 'reset') { race.recover(me); snap(me); }
+    else if (a === 'reset') { if (race.free) return; race.recover(me); snap(me); }
     else if (a === 'ghost') ghostOn();
-    else if (a === 'auto') { auto = race.autopilot = !auto; if (auto) recorder.spoil(); hud.say(auto ? 'Autopilot drives' : 'You drive'); }
-    else if (a === 'steerHelp') flip('steering', 'Steering help');
-    else if (a === 'stability') flip('stability', 'Stability help');
+    else if (a === 'auto') { if (race.free || finale) return; auto = race.autopilot = !auto; if (auto) { aided = true; recorder.spoil(); } hud.say(auto ? 'Autopilot drives' : 'You drive'); }
+    else if (a === 'steerHelp') flip('steering', 'Countersteer assist');
+    else if (a === 'stability') flip('stability', 'Stability assist');
   };
   const input = new Input(act);
   input.menu = choosing;
@@ -396,6 +529,8 @@ export async function start(canvas: HTMLCanvasElement, ui: HTMLElement, options:
   progress(0.85, 'Preparing the graphics');
   await new Promise((r) => setTimeout(r, 20));
   await warmUp(current);
+  // The first visit begins with the tutorial.
+  if (!options.bench && !profile.school.seen) learn();
   progress(1, 'Get ready');
   const bench = options.bench ? new Bench(ui, { quality: options.quality, resolution: `${pixels()}, window ${size().join(' × ')}, pixel ratio ${window.devicePixelRatio}`, gpu: gpuName(renderer), programs: () => renderer.info.programs?.length ?? 0, scale: () => dynamic?.scale ?? null }) : null;
   document.addEventListener('visibilitychange', () => { if (!document.hidden || !gate.open) { gate.again(); return; } if (bench) bench.hidden(); else if (!paused) setPause(true); });
@@ -404,14 +539,18 @@ export async function start(canvas: HTMLCanvasElement, ui: HTMLElement, options:
   const gate = new StartGate(uncover);
   let waiting = 0;
 
-  let told = false;
   const finish = (): void => {
     done = true;
     told = race.over;
-    result.open(race, me, [
+    review();
+    if (finale) graduate(true);
+    result.open(race, me, finale ? [
+      { label: 'Start racing', run: () => begin(0) },
+      { label: 'Main menu', run: toMenu },
+    ] : [
       { label: me === null ? 'Next race' : 'Race again', run: again },
       { label: 'Main menu', run: toMenu },
-    ]);
+    ], finale ? 'You know it all now. The real race has eight drivers and six laps.' : note);
     input.menu = true;
   };
   /** Watching: the closest fight near the front. */
@@ -435,10 +574,29 @@ export async function start(canvas: HTMLCanvasElement, ui: HTMLElement, options:
         hud.say(record ? `New record  ${n.time.toFixed(2)} s` : `Lap ${n.lap}  ${n.time.toFixed(2)} s`, 2.6);
         recorder.begin(!auto);
       } else if (n.type === 'joker') hud.say('Joker lap done', 2);
+      else if (n.type === 'rescue') { snap(me); hud.say('Back on the road', 1.5); }
       else if (n.type === 'out') hud.say(`Out of the race: ${n.reason.toLowerCase()}`, 3);
     }
     const e = me === null ? null : race.entries[me]!;
     if (e && e.lap === 1 && race.time - e.lapStart < DT * 1.5) recorder.begin(!auto);
+  };
+
+  /** The board with the task: lesson, or one bend alone. */
+  const lesson = (): void => {
+    if (school && !school.finished) {
+      const l = school.lesson, good = school.state === 'passed';
+      const hint = school.ease > 0 && !good;
+      board.show({
+        title: `How to drive, ${school.index + 1} of ${LESSONS.length + 1}`, text: hint ? l.hint : l.text, keys: l.keys, now: good ? [] : school.now, lift: l.lift ?? false,
+        progress: school.progress, message: school.message, mood: good ? 'good' : school.message ? 'bad' : '', steps: { done: school.index + (good ? 1 : 0), of: LESSONS.length + 1 }, leave: 'Skip the lessons',
+      }, input.hints);
+    } else if (practice) {
+      const clean = /^(Clean|Your best)/.test(practice.message);
+      board.show({
+        title: `Practice, ${practice.tries === 0 ? 'first try' : `${practice.clean} of ${practice.tries} clean`}`, text: `Turn ${practice.bend + 1}${practice.best === null ? '' : `, best ${practice.best.toFixed(2)} s`}`, keys: [], now: [], lift: false,
+        progress: practice.progress, message: practice.message, mood: clean ? 'good' : practice.message ? 'bad' : '', steps: null, leave: 'Menu and back to the race',
+      }, input.hints);
+    }
   };
 
   const tick = (now: number): void => {
@@ -451,7 +609,7 @@ export async function start(canvas: HTMLCanvasElement, ui: HTMLElement, options:
     const began = performance.now();
     if (!gate.open) {
       dynamic?.frame(ms, arrived, clock.available);
-      if (gate.frame(ms)) { rig.set(options.bench ? options.camera : 'track'); post.cut(); debug.started = true; if (bench) bench.waited = gate; owed = 0; } else {
+      if (gate.frame(ms)) { rig.set(options.bench ? options.camera : me === null ? 'track' : 'chase'); post.cut(); debug.started = true; if (bench) bench.waited = gate; owed = 0; } else {
         // Every camera has its turn, so nothing is drawn for the first time in the race.
         if (++waiting % 6 === 0) { rig.set(CAMERAS[(waiting / 6) % CAMERAS.length]!); post.cut(); }
         arrived.length = 0;
@@ -464,7 +622,9 @@ export async function start(canvas: HTMLCanvasElement, ui: HTMLElement, options:
     if (!bench) dynamic?.frame(ms, arrived, clock.available);
     stats.frame(ms, now);
     // After a long hitch the game continues instead of catching up.
-    owed = Math.min(owed + ms / 1000, 0.1);
+    // A new lesson begins in slow motion: time to read, and time to react.
+    const pace = school?.pace ?? 1;
+    owed = Math.min(owed + (ms / 1000) * pace, 0.1);
     while (owed >= DT) {
       owed -= DT;
       for (let i = 0; i < current.length; i++) assign(previous[i]!, current[i]!);
@@ -472,11 +632,12 @@ export async function start(canvas: HTMLCanvasElement, ui: HTMLElement, options:
       dirty();
       const player: CarInput = me === null ? NEUTRAL : input.read();
       if (auto && me !== null && (player.throttle > 0.2 || player.brake > 0.2 || player.steer !== 0)) { auto = race.autopilot = false; hud.say('You drive'); }
-      race.step(player);
+      if (school) school.step(player); else if (practice) practice.step(player); else race.step(player);
       race.sim.cars.forEach((c, i) => assign(current[i]!, c.state));
       effects.step(current, wheelWidth, DT, damages());
       if (bench) continue;
-      news();
+      if (school?.finished) { finalRace(); break; }
+      if (school || practice) moved((school ?? practice)!.cuts); else news();
       if (me !== null) {
         const state = current[me]!;
         const e = race.entries[me]!;
@@ -484,6 +645,7 @@ export async function start(canvas: HTMLCanvasElement, ui: HTMLElement, options:
         if (state.impact > 0.25) input.rumble(Math.min(1, state.impact * 0.5), 180);
         else if (state.wheels.some((w) => w.contact && Math.hypot(w.slipLong, w.slipSide) > 5)) input.rumble(0.12, 90);
         // The result comes a moment after the finish; the others drive on behind it.
+        if (race.free) continue;
         if (!done && (e.finished !== null || e.out !== null) && (after += DT) > 3.5) finish();
         else if (done && race.over && !told) finish();
       } else {
@@ -494,7 +656,7 @@ export async function start(canvas: HTMLCanvasElement, ui: HTMLElement, options:
     if (bench && bench.camera !== rig.mode) { rig.set(bench.camera); post.cut(); }
     for (let i = 0; i < shown.length; i++) blend(shown[i]!, previous[i]!, current[i]!, owed / DT);
     ghost = null;
-    if (best && showGhost && me !== null && race.phase === 'race') {
+    if (best && showGhost && me !== null && race.phase === 'race' && !race.free && !finale) {
       const e = race.entries[me]!;
       if (e.lap > 0 && e.finished === null && e.out === null && ghostAt(best, race.time - e.lapStart, ghostPlace)) {
         qa.fromArray(ghostPlace.q);
@@ -503,14 +665,15 @@ export async function start(canvas: HTMLCanvasElement, ui: HTMLElement, options:
     }
     arrived.length = 0;
     if (dynamic || bench || stats.shown) clock.begin();
-    draw(shown, Math.min(ms / 1000, 0.05), Math.min(0.5, (0.5 * 16.7) / Math.max(ms, 4)));
+    draw(shown, Math.min(ms / 1000, 0.05), pace * Math.min(0.5, (0.5 * 16.7) / Math.max(ms, 4)));
     clock.end(arrived);
     if (!bench) {
       const c = me === null ? null : current[me]!;
       const e = me === null ? null : race.entries[me]!;
       const joker = e && e.jokerLap === null && e.finished === null && e.lap === race.laps ? 'JOKER LAP NOW: keep left before turn 5' : '';
-      hud.update(race, me ?? hero.index, c && !done ? { speed: c.speed, gear: c.gear, rpm: c.rpm, maxRpm: race.sim.car.spec.maxRpm } : null, best?.time ?? null, choosing ? '' : auto && me !== null ? 'Autopilot, press P to drive' : joker, ms / 1000);
+      hud.update(race, me ?? hero.index, c && !done ? { speed: c.speed, gear: c.gear, rpm: c.rpm, maxRpm: race.sim.car.spec.maxRpm } : null, finale ? null : best?.time ?? null, choosing ? '' : auto && me !== null ? 'Autopilot, press P to drive' : joker, ms / 1000);
     }
+    if (!bench) lesson();
     cpu = performance.now() - began;
     bench?.frame(ms, cpu, arrived, renderer.info.render.calls, renderer.info.render.triangles);
   };

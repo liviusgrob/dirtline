@@ -153,7 +153,7 @@ export class Plants {
     });
     const [near, middle, far] = [level(0), level(1), level(2)] as [BufferGeometry[], BufferGeometry[], BufferGeometry[]];
     fields.add(things, {
-      name: 'trees', size: 24, material: leaves, order: 4,
+      name: 'trees', size: 24, material: leaves, order: 4, lens: 0.8,
       levels: [{ shapes: near, to: 24 }, { shapes: middle, to: 62 }, { shapes: far, to: Infinity }],
       casters: [middle, far, far], casterDepth: depth,
     }, this.group);

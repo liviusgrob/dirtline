@@ -121,7 +121,7 @@ export class TuningMenu {
   }
 }
 
-export interface PauseChoice { label: string; run: () => void; state?: () => string }
+export interface PauseChoice { label: string; run: () => void; state?: () => string; /** Only offered when this is true. */ when?: () => boolean }
 
 export class PauseMenu {
   open = false;
@@ -166,10 +166,10 @@ export class PauseMenu {
   toggle(on = !this.open): void {
     this.open = on;
     this.panel.hidden = !on;
-    if (on) { this.refresh(); this.buttons[0]!.b.focus(); }
+    if (on) { this.refresh(); this.buttons.find((x) => !x.b.hidden)!.b.focus(); }
   }
 
   private refresh(): void {
-    for (const { b, c } of this.buttons) b.textContent = c.state ? `${c.label}: ${c.state()}` : c.label;
+    for (const { b, c } of this.buttons) { b.textContent = c.state ? `${c.label}: ${c.state()}` : c.label; b.hidden = c.when ? !c.when() : false; }
   }
 }

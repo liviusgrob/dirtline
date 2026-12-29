@@ -37,8 +37,25 @@ html, body { margin: 0; height: 100%; background: #0c1113; overflow: hidden; }
 .note.on { opacity: 1; }
 .stats { position: absolute; right: 28px; top: 28px; margin: 0; padding: 12px 14px; background: #000b; font: 14px/1.5 Consolas, Menlo, monospace; }
 
+/* The driving school: what to do now, large enough to read at speed. */
+.school { position: absolute; inset: 20px 16px auto; display: grid; gap: 10px; justify-items: center; }
+.school[hidden], .tower[hidden], .tower .row[hidden] { display: none; }
+.school .card { width: min(620px, 100%); background: #10222aeb; }
+.school .head { display: flex; justify-content: space-between; align-items: center; padding: 10px 18px 0; font-size: 14px; } .school small { font-size: 14px; font-weight: 700; color: #ffb27a; }
+.school .steps { display: flex; gap: 5px; } .school .steps i { width: 18px; height: 4px; background: #ffffff2e; } .school .steps .done { background: var(--ink); } .school .steps .here { background: var(--hot); }
+.school .body { display: flex; align-items: center; gap: 20px; min-height: 92px; padding: 10px 18px 14px; } .school p { margin: 0; font-size: 24px; font-weight: 700; line-height: 1.3; text-wrap: balance; }
+.school .keys { display: flex; gap: 8px; }
+kbd { display: inline-block; font: 700 .82em/1.35 Arial, sans-serif; padding: 0 .42em; min-width: 1.6em; text-align: center; color: var(--deep); background: var(--ink); border-bottom: 3px solid #b9b2a0; border-radius: 5px; }
+.school .keys kbd { position: relative; min-width: 58px; padding: 8px 8px 22px; font-size: 25px; line-height: 1.1; opacity: .5; white-space: nowrap; } .school .keys kbd.wide { min-width: 78px; }
+.school .keys kbd span { position: absolute; left: 0; right: 0; bottom: 5px; font: 700 11px/1 Arial, sans-serif; }
+.school .keys .now { opacity: 1; background: #ffd23f; border-color: #b98a00; transform: translateY(2px); } .school .keys .now.lift { background: var(--ink); border-color: #b9b2a0; transform: translateY(-4px); box-shadow: 0 6px 0 -1px #0006; }
+.school .progress { height: 7px; background: #0007; overflow: hidden; } .school .progress i { display: block; height: 100%; background: var(--hot); transform-origin: left; transform: scaleX(0); } .school .progress .full { background: #35d45e; }
+.school .message { padding: 9px 18px; font-size: 19px; font-weight: 700; background: #a1260bf2; visibility: hidden; } .school .message.on { visibility: visible; } .school .message.good { background: #17653af2; }
+.school .leave { position: fixed; left: 32px; bottom: 34px; font-size: 14px; text-shadow: 0 1px 5px #000a; } .school .leave kbd { margin-right: 8px; }
+.result .next { margin: 4px 0 0; font-size: 17px; }
+
 .tuning { position: absolute; right: 0; top: 0; bottom: 0; width: 380px; max-width: 100vw; overflow-y: auto; padding: 18px 18px 40px; background: #0d1a20f2; font-size: 14px; }
-.tuning[hidden], .pause[hidden], .stats[hidden] { display: none; }
+.tuning[hidden], .pause[hidden], .stats[hidden], #ui button[hidden] { display: none; }
 .tuning header { position: sticky; top: -18px; display: flex; flex-wrap: wrap; gap: 8px; padding: 12px 0; background: #0d1a20; }
 .tuning h2 { flex: 1 0 100%; margin: 0; font-size: 20px; } .tuning h3 { margin: 18px 0 6px; font-size: 14px; color: #ffb27a; }
 .tuning label { display: grid; grid-template-columns: 1fr 96px 74px; gap: 8px; align-items: center; padding: 3px 0; }
@@ -53,6 +70,8 @@ html, body { margin: 0; height: 100%; background: #0c1113; overflow: hidden; }
 .result table { border-collapse: collapse; font-size: 16px; } .result th { text-align: left; font-size: 13px; opacity: .7; } .result th, .result td { padding: 7px 18px 7px 0; } .result th:first-child, .result td:first-child { padding-left: 12px; } .result tr.me { background: var(--ink); color: var(--deep); }
 .result table + div { margin-top: 18px; }
 /* The menu lies over a running race: only the pictures, no graphics. */
+#ui:has(:is(.pause, .start):not([hidden])) .school { display: none; }
 #ui:has(.start:not([hidden])) :is(.tower, .lights) { display: none; }
 #ui:has(.result:not([hidden])) .note { display: none; }
+@media (max-height: 700px) { .pause:not(.result):not([hidden]) { display: grid; grid-template-columns: 300px 300px; align-content: center; justify-content: center; } .pause h1, .pause details { grid-column: 1 / -1; text-align: center; } }
 @media (max-width: 500px) { .lights { top: 270px; } }
