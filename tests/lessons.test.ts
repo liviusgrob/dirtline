@@ -80,6 +80,20 @@ test('a failed try starts again at the same place, at once', () => {
   assert.equal(school.progress, 0);
 });
 
+test('time almost stands still at the moment that counts, until the key is pressed', () => {
+  const at = (brake: number): number => {
+    const school = new School({ track, seed: 1, obstacles, from: LESSONS.findIndex((l) => l.id === 'brake') });
+    let slow = 0;
+    while (school.tries === 0 && school.race.entries[0]!.at.s < 160) {
+      if (school.pace < 0.1) slow += DT / school.pace;
+      school.step({ ...NEUTRAL, throttle: brake && slow > 0.5 ? 0 : 1, brake: slow > 0.5 ? brake : 0 });
+    }
+    return slow;
+  };
+  assert.ok(at(1) < 1, 'goes on with the key');
+  assert.ok(at(0) > 3 && at(0) < 5, 'does not wait for ever');
+});
+
 test('every bend can be practised over and over', () => {
   const bends = bendsOf(track.def);
   bends.forEach((b, i) => { assert.equal(lastBend(track, b.from + 3), i); assert.equal(lastBend(track, b.to + 5), i); });

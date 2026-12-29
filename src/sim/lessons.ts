@@ -58,8 +58,13 @@ export interface Lesson {
   more: Partial<AidSpec>;
   /** Turns the car at this place, rad/s. */
   kick?: { s: number; yaw: number };
+  /** From here on time almost stands still until the player does the one thing that counts. */
+  moment?: { s: number; done: (i: CarInput) => boolean };
   begin: () => (l: Look) => Verdict;
 }
+
+/** That long the game waits: in seconds of the race, and how slowly they pass. */
+const WAIT = 0.3, CRAWL = 0.08;
 
 const KMH = 1 / 3.6;
 export const GATES: Gate[] = [{ s: 936, d: 2.4 }, { s: 972, d: -2.4 }, { s: 1008, d: 2.4 }];
@@ -89,6 +94,7 @@ export const LESSONS: Lesson[] = [
   {
     id: 'brake', text: 'Brake with {brake} before the bend, then steer through', keys: ['brake'], good: 'Slow in, fast out', hint: 'Press {brake} as soon as the line turns red', off: 'Off the road: brake a little earlier', spin: 'Turned round: brake before the bend, not in it',
     from: 62, d: 3, speed: 22, most: 26, aids: { brake: 0, steer: 0.55 }, more: { brake: 0.7, steer: 0.62 },
+    moment: { s: 134, done: (i) => i.brake > 0.3 },
     begin: () => {
       let used = false;
       return (l) => {
@@ -102,6 +108,7 @@ export const LESSONS: Lesson[] = [
   {
     id: 'lift', text: 'Let go of {gas} to turn in', keys: ['gas', 'right'], lift: true, good: 'The nose turns in by itself', hint: 'Let go of {gas} when the line turns yellow', off: 'Too wide: let go of {gas} earlier', spin: 'Turned round: steer more gently',
     from: 965, d: 3, speed: 24, most: 26, aids: { brake: 0, steer: 0.55 }, more: { brake: 0.6, steer: 0.62 },
+    moment: { s: 1032, done: (i) => i.throttle < 0.2 },
     begin: () => {
       let lifted = 0;
       return (l) => {
@@ -115,6 +122,7 @@ export const LESSONS: Lesson[] = [
   {
     id: 'drift', text: 'Turn in with {right}, then tap {hand}', keys: ['right', 'hand'], good: 'That was a drift', hint: 'Slower now: {right} first, then a short {hand}', off: 'Too wide: turn in earlier', spin: 'Too long: let go of {hand} sooner',
     from: 425, d: 1, speed: 17, most: 18, aids: { steer: 0.45, brake: 1, calm: 0.5 }, more: { calm: 0.8, steer: 0.55 },
+    moment: { s: 492, done: (i) => i.handbrake },
     begin: () => {
       let held = 0, used = false, after = 0;
       return (l) => {
@@ -131,6 +139,7 @@ export const LESSONS: Lesson[] = [
   {
     id: 'catch', text: 'The tail slides out: steer {right} to catch it', keys: ['right'], good: 'Caught it', hint: 'Slower now: {right} as soon as the tail moves', off: 'Too late: steer {right} at once', spin: 'Spun: steer {right} the moment the tail moves',
     from: 956, d: -2.5, speed: 16, cruise: 16, kick: { s: 988, yaw: 2.4 }, aids: { steer: 0.45, brake: 0, calm: 1 }, more: { steer: 0.6 },
+    moment: { s: 991, done: (i) => i.steer < -0.3 },
     begin: () => {
       let calm = 0, steered = 0, since = 0;
       return (l) => {
@@ -161,6 +170,7 @@ export const LESSONS: Lesson[] = [
   {
     id: 'joker', text: 'Once per race: take the joker lane on the left with {left}', keys: ['left'], good: 'Joker lap done', hint: 'Keep left with {left}, the car helps you in', off: 'Off the road: brake a little and keep left', spin: 'Turned round: slower into the joker lane',
     from: 750, d: 4, speed: 14, most: 17, aids: { steer: 0.62 }, more: { steer: 0.8 },
+    moment: { s: 796, done: (i) => i.steer > 0.3 },
     begin: () => (l) => ({ progress: clamp(l.way / 125, 0, 1), done: l.joker && l.at.s > 872, failed: l.at.s > 834 && !l.at.joker ? 'Missed it: keep left before the tyre stacks' : undefined, now: l.at.s < 826 ? ['left'] : ['right'] }),
   },
 ];
@@ -186,6 +196,9 @@ export class School {
   private rest = 0;
   private kicked = false;
   private still = 0;
+  /** The moment of the lesson: how long the game has waited, and whether the key has come. */
+  private waited = 0;
+  private pressed = false;
   private readonly assists = { steering: true, stability: true, calm: 1 };
 
   constructor(o: SchoolOptions) {
@@ -197,8 +210,13 @@ export class School {
   get lesson(): Lesson { return LESSONS[Math.min(this.index, LESSONS.length - 1)]!; }
   /** 0, or how much extra help there is: 1 after three failed tries, 2 after six. */
   get ease(): number { return Math.min(2, Math.floor(this.tries / 3)); }
+  private get waiting(): boolean {
+    const { moment } = this.lesson;
+    return moment !== undefined && this.state === 'drive' && !this.pressed && this.waited < WAIT && this.race.entries[0]!.at.s >= moment.s;
+  }
   /** Speed of time: slow while the task is new, and slower for whoever needs more help. */
   get pace(): number {
+    if (this.waiting) return CRAWL;
     const calm = this.ease > 0 && this.state === 'drive' ? 0.75 - 0.1 * this.ease : 1;
     const start = this.tries === 0 ? 0.3 + 0.7 * clamp(this.time / 1.1, 0, 1) : 0.55 + 0.45 * clamp(this.time / 0.5, 0, 1);
     return Math.min(calm, this.lesson.speed > 0 ? start : 1);
@@ -217,6 +235,8 @@ export class School {
     this.time = 0;
     this.kicked = false;
     this.still = 0;
+    this.waited = 0;
+    this.pressed = false;
     this.progress = 0;
     this.now = [];
     this.cuts++;
@@ -238,6 +258,7 @@ export class School {
     const car = race.sim.cars[0]!;
     const v = car.state.speed;
     const input = { ...human };
+    if (this.waiting) { if (lesson.moment!.done(human)) this.pressed = true; else this.waited += DT; }
     if (lesson.cruise !== undefined) { input.throttle = clamp((lesson.cruise * (1 - 0.12 * this.ease) - v) * 0.6 + 0.15, 0, 1) * clamp(1.6 - Math.abs(race.judge.slide) * 5, 0, 1); input.brake = 0; }
     if (lesson.most !== undefined) input.throttle *= clamp((lesson.most - v) * 0.8, 0, 1);
     const { kick } = lesson;
