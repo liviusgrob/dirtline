@@ -98,7 +98,7 @@ export class Aids {
       // with short taps, is helped all the way round, whoever does nothing is not carried through.
       const ahead = track.sample(driver.joker > 0.5 ? track.jokerLine.curvature : track.lineCurvature, at.s + v * 0.25);
       const joining = input.steer * ideal.steer > 0 || (input.steer !== 0 && input.steer * ahead > 0);
-      this.joins = clamp(this.joins + (joining ? dt / 0.12 : -dt / 1.1), 0, 1);
+      this.joins = clamp(this.joins + (joining ? dt / 0.08 : -dt / 1.8), 0, 1);
       const alone = smoothstep(0.004, 0.012, Math.abs(ahead)) * (1 - this.joins);
       const share = spec.steer * (1 - ALONE * alone) * (1 - 0.8 * this.against) * smoothstep(1, 5, v) * (input.handbrake ? 0.35 : 1);
       result.steer = clamp(lerp(input.steer, ideal.steer, share), -1, 1);

@@ -233,7 +233,7 @@ export class DoneSheet extends ListSheet {
   private readonly state = el('p', 'state');
   constructor(parent: HTMLElement, go: { race: () => void; menu: () => void }) {
     super(parent, 'front graduated', [{ label: 'Race now', run: go.race, big: true }, { label: 'Main menu', run: go.menu }]);
-    this.root.append(el('h1', '', 'You can drive'), el('p', 'claim', 'Rally School complete.'), this.state, this.list, this.foot);
+    this.root.append(el('h1', '', 'You can\ndrive'), el('p', 'claim', 'Rally School complete.'), this.state, this.list, this.foot);
   }
   show(text: string): void { this.state.textContent = text; this.toggle(true); }
 }
@@ -404,19 +404,25 @@ export function credits(back: () => void): HTMLElement {
 export class Curtain {
   private readonly root = el('div', 'curtain');
   private readonly word = el('b');
+  private readonly line = el('span');
   private time = -1;
+  private hold = HOLD;
   private middle: (() => void) | null = null;
-  constructor(parent: HTMLElement) { this.root.append(el('i'), this.word); this.root.hidden = true; parent.append(this.root); }
+  constructor(parent: HTMLElement) { const words = el('div'); words.append(this.line, this.word); this.root.append(el('i'), words); this.root.hidden = true; parent.append(this.root); }
 
   /** While true nothing answers to the keys. */
   get closing(): boolean { return this.middle !== null; }
+  /** Nothing of the scene can be seen. */
+  get covered(): boolean { return this.time >= IN && this.time < IN + this.hold; }
 
   /** `middle` runs when the picture is covered. */
-  pass(middle: () => void, word = ''): void {
+  pass(middle: () => void, word = '', line = ''): void {
     if (this.middle) return;
     this.middle = middle;
     this.time = 0;
+    this.hold = word ? READ : HOLD;
     this.word.textContent = word;
+    this.line.textContent = line;
     this.root.hidden = false;
     this.place();
   }
@@ -426,14 +432,15 @@ export class Curtain {
     if (this.time < 0) return;
     this.time += Math.min(ms, 40);
     if (this.middle && this.time >= IN) { const run = this.middle; this.middle = null; this.place(); run(); }
-    if (this.time >= IN + HOLD + OUT) { this.time = -1; this.root.hidden = true; return; }
+    if (this.time >= IN + this.hold + OUT) { this.time = -1; this.root.hidden = true; return; }
     this.place();
   }
 
   private place(): void {
     const ease = (t: number): number => t * t * (3 - 2 * t);
-    const x = this.time < IN ? -130 + 130 * ease(this.time / IN) : 130 * ease(Math.max(0, (this.time - IN - HOLD) / OUT));
+    const x = this.time < IN ? -130 + 130 * ease(this.time / IN) : 130 * ease(Math.max(0, (this.time - IN - this.hold) / OUT));
     this.root.style.setProperty('--x', `${x.toFixed(2)}%`);
   }
 }
-const IN = 260, HOLD = 160, OUT = 320;
+/** Milliseconds; `READ` when there are words on it. */
+const IN = 260, HOLD = 160, READ = 900, OUT = 320;

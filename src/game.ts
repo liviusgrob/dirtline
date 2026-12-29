@@ -25,6 +25,7 @@ import { Fields } from './render/field.ts';
 import { Fleet } from './render/fleet.ts';
 import { StartGate } from './render/gate.ts';
 import { Ground, noiseTexture } from './render/ground.ts';
+import { Gates } from './render/gates.ts';
 import { Guide } from './render/guide.ts';
 import { Lighting } from './render/lighting.ts';
 import { sunDirection } from './render/look.ts';
@@ -35,7 +36,7 @@ import { AutoResolution, GpuClock } from './render/resolution.ts';
 import { Bench } from './ui/bench.ts';
 import { Input, type Action } from './ui/input.ts';
 import { Stats, TuningMenu } from './ui/hud.ts';
-import { controlsTable, credits, Curtain, MainMenu, PauseMenu, Settings, StartScreen, type Look, type Setting, type Sheet } from './ui/menu.ts';
+import { controlsTable, credits, Curtain, DoneSheet, MainMenu, PauseMenu, Settings, StartScreen, type Look, type Setting, type Sheet } from './ui/menu.ts';
 import { RaceHud, ResultPanel } from './ui/raceui.ts';
 import { SchoolBoard } from './ui/school.ts';
 
@@ -181,8 +182,10 @@ export async function start(canvas: HTMLCanvasElement, ui: HTMLElement, options:
   let hero = fleet.cars[0]!;
   const effects = new Effects(track, lighting, noise, assets.stones, options.seed, level.dust, count);
   scene.add(effects.group);
-  const guide = new Guide(track, lighting);
+  const guide = new Guide(track);
   scene.add(guide.group);
+  const gates = new Gates(track, lighting, assets.tyre);
+  scene.add(gates.group);
   const rig = new CameraRig(camera, track);
   rig.shakes = !options.shot && store.get('shake') === 'off' ? 0 : 1;
   rig.set(options.camera);
@@ -287,6 +290,7 @@ export async function start(canvas: HTMLCanvasElement, ui: HTMLElement, options:
     effects.warm();
     guide.lay(new Driver(track, tuning, AIDS[4].pace));
     guide.warm();
+    gates.warm();
     scene.traverse((o) => { if (o.frustumCulled) { o.frustumCulled = false; hidden.push(o); } });
     renderer.setRenderTarget(post.composer.inputBuffer);
     await renderer.compileAsync(scene, camera);
@@ -295,7 +299,7 @@ export async function start(canvas: HTMLCanvasElement, ui: HTMLElement, options:
     await new Promise((r) => setTimeout(r, 20));
     post.render(fleet.cars, 0.5);
     for (const o of hidden) o.frustumCulled = true;
-    guide.gates(null);
+    gates.set([], []);
     const wanted = rig.mode;
     for (const mode of CAMERAS) {
       rig.set(mode);
@@ -396,7 +400,7 @@ export async function start(canvas: HTMLCanvasElement, ui: HTMLElement, options:
     counting = 0;
     hud.count(0);
     board.hide();
-    guide.gates(null);
+    gates.set([], []);
     for (const s of sheets) s.toggle(false);
     paused = false;
     input.menu = false;
@@ -475,20 +479,26 @@ export async function start(canvas: HTMLCanvasElement, ui: HTMLElement, options:
     auto = false;
     clear();
     school = new School({ track, seed: 1, tuning, obstacles, car: look.car });
+    school.patient = true;
     change(school.race, 0);
     fresh();
     cuts = school.cuts;
-    guide.gates(school.lesson.gates ?? null);
+    setOut();
   };
   const finalRace = (): void => {
     clear();
     finale = true;
     change(makeRace({ player: 0, car: look.car, laps: 1, field: [0, 3, 5, 6], strength: 0, help: 4, slot: 3 }), 0);
     fresh();
-    hud.say('Last lesson: one lap against three drivers', 5);
+    hud.say('One lap against three drivers. The joker lane is on the left.', 5);
   };
   /** Leaves out a lesson that will not work out. */
-  const nextLesson = (): void => { if (school?.skippable) { school.skip(); if (!school.finished) moved(school.cuts); } };
+  const nextLesson = (): void => { if (school?.skippable) turnPage(() => school!.skip()); };
+  /** From one lesson to the next, behind a curtain that says what comes. */
+  const turnPage = (move: () => void): void => {
+    const now = school!, next = LESSONS[now.index + 1];
+    curtain.pass(() => { if (school !== now) return; move(); if (now.finished) finalRace(); else moved(now.cuts); }, next?.title ?? 'Your first race', `Lesson ${now.index + 2} of ${LESSONS.length + 1}`);
+  };
   const graduate = (finished: boolean): void => { profile.school.seen = true; if (finished) profile.school.done = true; saveProfile(store, profile); };
   const skip = (): void => { graduate(false); toMenu(); hud.say('You find the Rally School under Settings, Game', 5); };
 
@@ -518,7 +528,9 @@ export async function start(canvas: HTMLCanvasElement, ui: HTMLElement, options:
   };
   /** Moves of the car by the lesson or the practice: the picture has to cut. */
   let cuts = 0;
-  const moved = (now: number): void => { if (now === cuts) return; cuts = now; snap(0); if (school) guide.gates(school.lesson.gates ?? null); };
+  const moved = (now: number): void => { if (now === cuts) return; cuts = now; snap(0); setOut(); };
+  /** Gates and cones of the lesson. */
+  const setOut = (): void => { if (school) gates.set(school.lesson.gates ?? [], school.lesson.cones ?? []); };
 
   /** Autopilot has driven a part of this race: it says nothing about the player. */
   let aided = false;
@@ -600,7 +612,8 @@ export async function start(canvas: HTMLCanvasElement, ui: HTMLElement, options:
     ] },
   ], () => (paused ? pause : menu).resume());
   if (store.get('fps') === 'on') stats.toggle(true);
-  const sheets: Sheet[] = [settings, startScreen, menu, pause, result];
+  const doneSheet = new DoneSheet(ui, { race: go(() => begin(0)), menu: go(() => toMenu()) });
+  const sheets: Sheet[] = [settings, startScreen, menu, pause, result, doneSheet];
   const drivers = (by: number): void => {
     const open = race.order.filter((i) => !race.entries[i]!.gone);
     const i = open[(open.indexOf(hero.index) + by + open.length) % open.length]!;
@@ -658,13 +671,15 @@ export async function start(canvas: HTMLCanvasElement, ui: HTMLElement, options:
     told = race.over;
     review();
     if (finale) graduate(true);
-    result.show(race, me, finale ? [
-      { label: 'Start racing', run: go(() => begin(0)) },
-      { label: 'Main menu', run: go(toMenu) },
-    ] : [
+    if (finale) {
+      const e = race.entries[me!]!;
+      doneSheet.show(e.out !== null ? 'The race is over, but you know everything you need. The real one has eight drivers and six laps.' : `You came ${ORDINAL[race.order.filter((i) => !race.entries[i]!.absent).indexOf(me!)]} in your first race. The real one has eight drivers and six laps.`);
+      rig.set('tour');
+      post.cut();
+    } else result.show(race, me, [
       { label: me === null ? 'Next race' : 'Race again', run: go(again) },
       { label: 'Main menu', run: go(toMenu) },
-    ], finale ? 'You know it all now. The real race has eight drivers and six laps.' : note);
+    ], note);
     input.menu = true;
   };
   /** Watching: the closest fight near the front. */
@@ -699,16 +714,17 @@ export async function start(canvas: HTMLCanvasElement, ui: HTMLElement, options:
   const lesson = (): void => {
     if (school && !school.finished) {
       const l = school.lesson, good = school.state === 'passed';
-      const hint = school.ease > 0 && !good;
       board.show({
-        title: `Rally School, ${school.index + 1} of ${LESSONS.length + 1}`, text: hint ? l.hint : l.text, keys: l.keys, now: good ? [] : school.now, lift: l.lift ?? false,
-        progress: school.progress, message: school.message, mood: good ? 'good' : school.message ? 'bad' : '', steps: { done: school.index + (good ? 1 : 0), of: LESSONS.length + 1 }, leave: 'Skip the lessons', said: school.said, next: school.skippable,
+        place: 'Rally School', title: l.title, text: school.ease > 0 && !good ? l.hint : l.text, keys: l.keys, now: good ? [] : school.now,
+        letGo: l.lift === true && !good && school.race.entries[0]!.at.s > l.moment!.s - 6 && !school.now.includes('gas'),
+        progress: school.progress, message: school.message, said: school.said, mood: good ? 'good' : school.message ? 'bad' : '',
+        steps: { done: school.index, of: LESSONS.length + 1 }, gates: l.gates ? { done: good ? l.gates.length : school.gates, of: l.gates.length } : null, leave: 'Skip school', next: school.skippable,
       }, input.hints);
     } else if (practice) {
       const clean = /^(Clean|Your best)/.test(practice.message);
       board.show({
-        title: `Practice, ${practice.tries === 0 ? 'first try' : `${practice.clean} of ${practice.tries} clean`}`, text: `Turn ${practice.bend + 1}${practice.best === null ? '' : `, best ${practice.best.toFixed(2)} s`}`, keys: [], now: [], lift: false,
-        progress: practice.progress, message: practice.message, mood: clean ? 'good' : practice.message ? 'bad' : '', steps: null, leave: 'Menu and back to the race', said: 1000 + practice.tries, next: false,
+        place: practice.tries === 0 ? 'Practice' : `Practice, ${practice.clean} of ${practice.tries} clean`, title: `Turn ${practice.bend + 1}`, text: practice.best === null ? 'The race waits. Drive this bend as often as you like.' : `Your best ${practice.best.toFixed(2)} s`, keys: [], now: [], letGo: false,
+        progress: practice.progress, message: practice.message, said: 1000 + practice.tries, mood: clean ? 'good' : practice.message ? 'bad' : '', steps: null, gates: null, leave: 'Menu', next: false,
       }, input.hints);
     }
   };
@@ -743,7 +759,7 @@ export async function start(canvas: HTMLCanvasElement, ui: HTMLElement, options:
     // After a long hitch the game continues instead of catching up.
     // A new lesson begins in slow motion: time to read, and time to react.
     const pace = school?.pace ?? 1;
-    owed = Math.min(owed + (ms / 1000) * pace, 0.1);
+    owed = curtain.covered ? 0 : Math.min(owed + (ms / 1000) * pace, 0.1);
     while (owed >= DT) {
       owed -= DT;
       for (let i = 0; i < current.length; i++) assign(previous[i]!, current[i]!);
@@ -756,7 +772,7 @@ export async function start(canvas: HTMLCanvasElement, ui: HTMLElement, options:
       race.sim.cars.forEach((c, i) => assign(current[i]!, c.state));
       effects.step(current, wheelWidth, DT, damages());
       if (bench || front) continue;
-      if (school?.finished) { finalRace(); break; }
+      if (school) { gates.passed(school.state === 'passed' ? 99 : school.gates); gates.step(current[0]!, DT); if (school.ready && !curtain.closing) turnPage(() => school!.advance()); }
       if (school || practice) moved((school ?? practice)!.cuts); else news();
       if (me !== null) {
         const state = current[me]!;
@@ -767,7 +783,7 @@ export async function start(canvas: HTMLCanvasElement, ui: HTMLElement, options:
         // The result comes a moment after the finish; the others drive on behind it.
         if (race.free) continue;
         if (!done && (e.finished !== null || e.out !== null) && (after += DT) > 3.5) finish();
-        else if (done && race.over && !told) finish();
+        else if (done && race.over && !told && !finale) finish();
       } else {
         if ((picked -= DT) <= 0) { picked = 6; follow(battle()); }
         if (!done && race.over && (after += DT) > 3) finish();
@@ -789,6 +805,7 @@ export async function start(canvas: HTMLCanvasElement, ui: HTMLElement, options:
     clock.end(arrived);
     if (!bench) {
       hud.root.classList.toggle('quiet', front !== null);
+      hud.root.classList.toggle('lesson', school !== null || practice !== null);
       const c = me === null ? null : current[me]!;
       const e = me === null ? null : race.entries[me]!;
       const joker = e && e.jokerLap === null && e.finished === null && e.lap === race.laps ? 'JOKER LAP NOW: keep left before turn 5' : '';

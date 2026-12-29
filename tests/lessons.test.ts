@@ -65,9 +65,9 @@ test('whoever does not do it stays in the lesson and hears why', () => {
     assert.equal(school.ease, 2);
     assert.equal(school.message, message);
   };
-  only({ throttle: 1 }, 'brake', 'No brakes: press {brake} before the bend');
-  only({ throttle: 1 }, 'lift', 'Still on {gas}: let go before you turn in');
-  only({ throttle: 1 }, 'catch', 'Nothing done: steer {right} when the tail moves');
+  only({ throttle: 1 }, 'brake', 'No brakes: brake before the bend');
+  only({ throttle: 1 }, 'lift', 'Still on the throttle: let go before you turn in');
+  only({ throttle: 1 }, 'catch', 'Nothing done: steer right when the tail moves');
   only({ throttle: 1 }, 'joker', 'Missed it: keep left before the tyre stacks');
 });
 

@@ -1,30 +1,24 @@
 // The ideal line on the road, coloured by what the player should do right now:
 // green = throttle, yellow = lift, red = brake. The three also differ in shape,
-// so nobody has to tell red from green. And the gates of the steering lesson.
+// so nobody has to tell red from green.
 
-import {
-  BoxGeometry, BufferAttribute, BufferGeometry, Color, Group, InstancedMesh, Matrix4, Mesh, MeshStandardMaterial, ShaderMaterial,
-} from 'three';
+import { BufferAttribute, BufferGeometry, Group, Mesh, ShaderMaterial } from 'three';
 import type { AidSpec } from '../sim/aids.ts';
 import type { Driver } from '../sim/driver.ts';
 import type { Track } from '../sim/track.ts';
-import { castIn } from './field.ts';
 import { keepId } from './fleet.ts';
-import type { Lighting } from './lighting.ts';
 
 /** Half the width of the band in metres, and the length of one piece. */
 const HALF = 0.8;
 const STEP = 1;
-const POSTS = 8;
 
 export class Guide {
   readonly group = new Group();
   private readonly track: Track;
   private readonly line: Mesh<BufferGeometry, ShaderMaterial>;
-  private readonly posts: InstancedMesh;
   private readonly count: number;
 
-  constructor(track: Track, lighting: Lighting) {
+  constructor(track: Track) {
     this.track = track;
     this.count = Math.ceil(track.length / STEP);
     const n = (this.count + 1) * 2;
@@ -80,17 +74,6 @@ export class Guide {
     this.line.renderOrder = 9;
     this.line.visible = false;
     this.group.add(this.line);
-
-    const post = new BoxGeometry(0.22, 2.1, 0.22);
-    post.translate(0, 1.05, 0);
-    this.posts = new InstancedMesh(post, lighting.setup(new MeshStandardMaterial({ roughness: 0.6 })), POSTS);
-    // Named colours go in before the first picture, so the shader never changes.
-    for (let i = 0; i < POSTS; i++) { this.posts.setMatrixAt(i, new Matrix4()); this.posts.setColorAt(i, new Color(0xe2530f)); }
-    this.posts.frustumCulled = false;
-    this.posts.count = 0;
-    this.posts.visible = false;
-    castIn(this.posts, [0]);
-    this.group.add(this.posts);
   }
 
   /** Lays the line where this driver would go. Call before the start, not while driving. */
@@ -133,18 +116,6 @@ export class Guide {
     u.uGreen!.value = view.line === 'full' ? 1 : 0;
   }
 
-  /** Two posts for every gate. */
-  gates(list: readonly { s: number; d: number }[] | null, half = 2.3): void {
-    let n = 0;
-    for (const g of list ?? []) for (const side of [-half, half]) {
-      const p = this.track.position(g.s, g.d + side);
-      this.posts.setMatrixAt(n++, new Matrix4().makeTranslation(p.x, this.track.height(p.x, p.z) - 0.05, p.z));
-    }
-    this.posts.count = n;
-    this.posts.visible = n > 0;
-    this.posts.instanceMatrix.needsUpdate = true;
-  }
-
   /** Everything once in the picture, so that shaders and buffers exist before the start. */
-  warm(): void { this.line.visible = true; this.posts.count = 1; this.posts.visible = true; }
+  warm(): void { this.line.visible = true; }
 }
