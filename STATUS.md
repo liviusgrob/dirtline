@@ -1,23 +1,52 @@
 # STATUS
 
-**Phase 2, das Rennen: bereit zum Test.** Alle Ziele, die sich ohne Livius prüfen lassen, sind erfüllt. Abgenommen ist die Phase erst, wenn der Laptop 60 fps erreicht. Phase 3 ist nicht begonnen.
+**Block 1, der Einstieg: gebaut, geprüft und veröffentlicht. Der Test von Livius steht aus.** Phase 2 ist seit dem 29.12.2026 abgenommen. Block 1b und Block 2 sind nicht begonnen.
 
 ## Offen, braucht Livius
 
-1. **Leistungstest auf dem Laptop:** https://liviusgrob.github.io/dirtline/?bench=1, Ziel 60 fps auf `medium`. Letzter Wert vor den neuen Autos: 57,2 fps. Danach dasselbe auf dem PC mit RTX 4060.
-2. **Fahrgefühl mit den neuen Autos:** Die Fahrwerte sind unverändert. Die Autos sind aber kürzer und schmaler als der Platzhalter, mit dem das Fahrgefühl freigegeben wurde.
-3. **Ein Rennen gegen die KI** und **ein Rennen im Watch-Modus** anschauen.
-4. **Entscheide der Nacht** bestätigen oder ändern, siehe unten.
+1. **Tutorial spielen** und sagen, ob eine Lektion unklar oder zu streng ist. Es startet beim ersten Besuch von selbst und steht im Menü unter «How to drive». Mit `?guest=1` startet das Spiel wie beim allerersten Besuch.
+2. **Fahrhilfen beurteilen:** ob sie weich genug eingreifen, ob das Fahrgefühl mit «Off» gleich geblieben ist.
+3. **Schwierigkeit:** ob das erste Rennen auf Platz 3 bis 5 endet und nach einigen Rennen ein Sieg gelingt.
+4. **Leistung** nochmals mit `?bench=1` messen. Neu ist nur die Ideallinie dazugekommen, sie läuft im Leistungstest aber nicht mit. Deshalb zusätzlich mit Taste F im Rennen ablesen.
+5. **Vor dem Umstellen des Repositories auf privat:** GitHub Pages braucht dann einen bezahlten Plan, und mit dem neuen Namen ändert sich die Adresse der Seite.
 
-## Fertig in Phase 2
+## Fertig in Block 1
 
-- Strecke Lindenhof: 1,2 km, zwei Sprünge, Joker Lap, nach dem freigegebenen Plan.
-- Acht Fahrer mit eigenem Charakter, sechs Runden, drei Schwierigkeitsgrade, Zeitmessung, Bestzeit und Geist der besten Runde.
-- Windschatten, spätes Bremsen, Fahrfehler, Dreher, Ausfälle, sichtbare Schäden mit Wirkung auf das Fahren.
-- Zwei Autos mit acht erfundenen Lackierungen, je drei Detailstufen, Räder und Lenkrad beweglich, Innenraum mit Fahrer.
-- Kiefern und Birken von Sketchfab statt der alten Baumkarten.
+- **Tutorial:** acht Lektionen und ein Schlussrennen über eine Runde gegen drei langsame Gegner. Eine Anweisung mit Tastensymbol und Balken, ein Satz bei einem Fehler, sofort zurück an dieselbe Stelle, nach drei Fehlversuchen mehr Hilfe. Im entscheidenden Moment bleibt die Zeit fast stehen, bis die richtige Taste kommt, höchstens knapp vier Sekunden. Tasten für WASD, Pfeile und Gamepad.
+- **Fahrhilfen in fünf Stufen** (`src/sim/aids.ts`): Ideallinie, Bremshilfe, Lenkhilfe, Stabilität, begrenztes Durchdrehen, automatische Rückkehr. Grün, Gelb und Rot haben auch verschiedene Formen. Mit Hilfe steht die Verfolgerkamera 75 cm höher, damit man die Linie vor dem Auto sieht.
+- **Automatische Schwierigkeit** (`src/sim/skill.ts`): Fahrerwert 0 bis 100, geändert nur nach einem Rennen und dort offen angezeigt. «Driving help»: Auto, Full, Light, Off.
+- **Übungsmodus:** «Practice this bend» im Pausenmenü. Das Rennen wartet unverändert und geht danach weiter.
+- **Profil** (`src/profile.ts`): Version 1, übernimmt die alte Einstellung der Schwierigkeit, verträgt beschädigte Einträge und lässt unbekannte Teile stehen.
+- Nebenbei behoben: verwischte Schlieren im Himmelsbild hinter dem Wald.
 
 ## Messwerte
+
+### Simulierter Anfänger (`npm run sim:novice`, 29.12.2026)
+
+Er reagiert spät, drückt Tasten nur ganz und bremst in jeder zweiten Kurve zu spät. Je 100 Runden:
+
+| | Full | Off |
+|---|---|---|
+| Runde ohne Abflug, Dreher oder Reifenstapel | **100 %** (Ziel 90 %) | 0 % |
+| Abflüge pro Runde | 0,00 | 6,08 |
+| Dreher pro Runde | 0,00 | 5,12 |
+| Mittlere Rundenzeit | 55,9 s | 82,6 s |
+
+### Die ersten acht Rennen mit «Auto» (`npm run sim:season`, 29.12.2026)
+
+Je 16 simulierte Personen. Sie lernen nicht dazu, echte Spieler schon.
+
+| | Anfänger | Gelegenheitsspieler |
+|---|---|---|
+| Erstes Rennen auf Platz 3 bis 5 | 15 von 16 | 14 von 16 |
+| Mindestens ein Sieg in acht Rennen | 15 von 16 | 14 von 16 |
+| Erster Sieg meistens in Rennen | 2 bis 5 | 2 bis 4 |
+
+Ganze Ausgaben in `docs/results/`.
+
+### Tutorial in Chrome (`npm run shots:lessons`)
+
+Ein simulierter Schüler spielt es mit echten Tastendrücken durch, dazu Fehler, Überspringen, ein Rennen und den Übungsmodus. Fehlerfrei mit Tastatur und mit nachgestelltem Gamepad. Dauer ohne Fehlversuch 2:19 min. Wie lange echte Anfänger brauchen, zeigt erst der Test.
 
 ### 200 Rennen nur mit KI (`npm run sim`, 28.12.2026)
 
@@ -46,69 +75,36 @@ Sprünge 0,63 s und 0,57 s in der Luft. Ohne Stabilitätshilfe bleibt der autono
 
 ### Leistung
 
-Acht Autos, Stufe `medium`, je 15 Zeitpunkte über 51 s (`npm run check:budget`). Grenze: 400 Draw Calls und 1,5 Mio. Dreiecke.
+**Laptop von Livius** (Radeon 860M, `medium`, 1920 × 1009, acht Autos, Phase 2): 59,5 fps, 1 % low 59 fps, langsamstes Bild 33,4 ms. Die Dreiecke lagen mit 1,53 Mio. knapp über dem Budget.
+
+Seither, `npm run check:budget` mit dichterer Stichprobe, Grenze 400 Draw Calls und 1,5 Mio. Dreiecke:
 
 | Kamera | Draw Calls höchstens | Dreiecke höchstens |
 |---|---|---|
-| Verfolger | 278 | 0,98 Mio. |
-| Strecke | 259 | 1,40 Mio. |
-| Motorhaube | 276 | 0,91 Mio. |
-| Cockpit | 281 | 0,91 Mio. |
+| Verfolger | 285 | 0,99 Mio. |
+| Strecke | 249 | 1,38 Mio. |
+| Motorhaube | 295 | 0,96 Mio. |
+| Cockpit | 304 | 0,95 Mio. |
 
-- Während der Fahrt entstehen keine Shader, Texturen oder Puffer mehr, geprüft auf `low`, `medium`, `high` und im Leistungstest (`npm run check:hitches`).
-- **Die Bildrate ist hier nicht prüfbar.** Messungen von Livius vor den neuen Autos und Bäumen:
-
-| Rechner | Schnitt | 1 % low | Langsamstes Bild | GPU im Schnitt |
-|---|---|---|---|---|
-| AMD Radeon 860M, 1920 × 998 | 56,6 und 57,2 fps | 30 fps | 85 und 66 ms | 13,8 und 13,4 ms |
-| RTX 4060, 958 × 944, erster Start | – | – | 10229 ms | – |
-| RTX 4060, zweiter Start | 156 fps | – | 594 ms | – |
+Ideallinie und Tore kosten einen bis zwei Draw Calls. Beim Fahren entstehen keine Shader, Texturen oder Puffer, auch nicht in Tutorial, Rennen und Übungsmodus.
 
 ### Sicht
 
 - Motorhauben- und Cockpitkamera: bei beiden Autos je 105 von 105 Strahlen frei (`npm run check:view`).
 - Staub: Über 32 s im Feld war nie ein Auto verdeckt. Am schlechtesten sichtbar war eines mit 26 % im Cockpit und 32 % in der Verfolgerkamera (`npm run check:dust`).
 
-### Im laufenden Spiel bedient
-
-Im gebauten Spiel mit Chrome: Menü, Autowahl, Rennen gegen die KI vom Start bis zur Rangliste, Bestzeit, Rekord, Geist, «Race again», Pause, «Leave race», Watch bis zur Rangliste und nächstes Rennen. Keine Fehlermeldung. Für den Fahrer sass dabei der autonome Fahrer am Steuer, und die Zeit lief schneller als echt.
-
-## Entscheide der Nacht, leicht rückgängig zu machen
-
-| Entscheid | Wo ändern |
-|---|---|
-| Autos heissen «Ravik R4» (Lancia) und «Solvar C2» (BMW) | `src/cars/delta.ts`, `src/cars/e30.ts` |
-| Sponsor «BRISK» heisst neu «HELMRA», weil BRISK ein echter Hersteller von Zündkerzen ist | `src/cars/teams.ts`, `src/render/props.ts` |
-| Test «bleibt auf der Strecke» misst alle Räder statt eines festen Abstands der Automitte | `tests/physics.test.ts` |
-| Bei langer Brennweite zeigen ferne Bäume und Steine etwas früher die gröbere Stufe, sonst lag die Streckenkamera mit 1,81 Mio. Dreiecken über dem Budget | `nearness` in `src/render/field.ts` |
-| Im Startmenü sind Positionsturm und Ampel ausgeblendet | letzte Zeilen in `src/ui/style.css` |
-| Die Meldung «New record» verschwindet, sobald die Rangliste erscheint | letzte Zeilen in `src/ui/style.css` |
-| Der Renault steht nirgends im Spiel, weil es noch kein Fahrerlager gibt | – |
-
 ## Bekannte Schwächen und Fehler
 
-1. **Die Strecke ist leer:** keine Zuschauer, kein Fahrerlager, keine Zelte und Fahrzeuge am Rand.
-2. **Streckenkameras sind einfach:** Sie folgen einem Auto und zeigen zeitweise ein leeres Stück Strecke. Die TV-Regie kommt in Phase 3.
-3. **Der Waldboden wirkt kahl** und der Wald im Hintergrund gleichförmig.
-- Kein Ton (Phase 4). Auf dem Handy nicht spielbar, die Touch-Steuerung kommt in Phase 4.
-- Hände und Handschuhe im Cockpit sind einfach gebaut.
+1. **Gegen die Sonne ist das eigene Auto fast schwarz**, auf diesen Abschnitten sieht man vom Heck wenig.
+2. **Die Ideallinie ist im Staub und auf hellem Schotter blass**, und im Cockpit sieht man nur das ferne Stück.
+3. **Die Strecke ist leer:** keine Zuschauer, kein Fahrerlager. Das kommt in Block 3, wie Ton und TV-Regie.
+- Der Fahrerwert zählt nur beendete Rennen. Wer jedes Mal abbricht, behält seine Stufe.
+- Die Lenkhilfe ist auf einen simulierten Anfänger abgestimmt, nicht auf Menschen.
+- Hände und Handschuhe im Cockpit sind einfach gebaut. Auf dem Handy nicht spielbar.
 - `npm run sim` rechnet ohne Bäume als Hindernis, das Spiel mit. Die Bäume stehen mehr als 12 m neben der Strecke.
-- Nicht geprüft: Bewegungsgefühl, Gamepad, Vibration, Windows.
+- Nicht geprüft: Bewegungsgefühl, echtes Gamepad, Vibration, Windows.
 
-## Übergabe (Teil D)
-
-Vorbereitet, gilt aber erst nach der Abnahme von Phase 2.
-
-| Punkt | Stand | Hängt noch vom Test ab |
-|---|---|---|
-| `main` baut fehlerfrei | bei jedem Merge auf GitHub geprüft | Korrekturen nach dem Test |
-| [docs/LICENSES.md](docs/LICENSES.md) | fertig | nein |
-| [docs/SETUP-WINDOWS.md](docs/SETUP-WINDOWS.md) | Entwurf | ja, unter Windows ist noch nichts gelaufen |
-| `STATUS.md` | dieser Stand | ja, Bildrate und Fahrgefühl fehlen |
-| Was nur in der Cloud liegt | unten | nein |
-| [docs/HANDOVER.md](docs/HANDOVER.md), Zusammenfassung zum Weitergeben | Entwurf | ja, die markierten Zeilen |
-
-### Was nur in der Cloud-Umgebung liegt
+## Was nur in der Cloud-Umgebung liegt
 
 | Was | Folge |
 |---|---|
@@ -122,6 +118,11 @@ Alles andere liegt im Repository.
 
 ## Entscheidungen
 
+- **Reihenfolge in sieben Blöcken** und Phase 2 abgenommen (Livius, 29.12.2026), siehe `docs/ROADMAP.md`.
+- **Vorbild «How to ski»** auf theline-ski.vercel.app: übernommen ist nur das Prinzip (eine Aufgabe, warten im entscheidenden Moment, zurück an dieselbe Stelle), kein Code, Text oder Gestaltung. Livius hat dafür zwei Adressen in der Umgebung freigegeben.
+- **Schaden mit Fahrhilfe:** Je mehr Hilfe, desto weniger Schaden nimmt das eigene Auto. Sonst schied der Anfänger meistens aus. Die Gegner bleiben unverändert.
+- **Erstes Rennen:** Start auf Platz 6, damit jemand vorne und jemand hinten ist.
+- «Steering help» und «Stability help» heissen neu «Countersteer assist» und «Stability assist», damit sie nicht mit «Driving help» verwechselt werden.
 - **Umzug nach Phase 2** (Livius, 28.12.2026): Danach geht es auf seinem Windows-PC mit RTX 4060 weiter. Dort entsteht eine PC-Version nur für Windows, mit mehr Grafik und zum Verkauf. Die Web-Version bleibt als begrenzte Demo. Für die PC-Version wird jetzt noch nichts gebaut. Texturgrösse, Objektdichte und Schattenqualität hängen an den Qualitätsstufen, damit später 4K-Texturen dazukommen können.
 - **Entwicklungsautos** (Livius, 28.12.2026): Lancia und BMW werden vor dem Verkauf durch eigene, erfundene Autos ersetzt. Modell, Radpositionen, Kameras und Lackierungen stehen pro Auto in einer Konfigurationsdatei in `src/cars/`.
 - **Namen:** Im Spiel stehen nur erfundene Namen. Auf der Credits-Seite bleiben die Originalnamen der Modelle.

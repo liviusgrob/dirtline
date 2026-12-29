@@ -4,7 +4,7 @@ Reihenfolge von Livius, 29.12.2026. Sie ersetzt die Phasen 3 bis 5 des ursprüng
 
 | Block | Inhalt | Stand |
 |---|---|---|
-| 1. Einstieg | Tutorial, Fahrhilfen, automatische Schwierigkeit, Übungsmodus, Profil | in Arbeit |
+| 1. Einstieg | Tutorial, Fahrhilfen, automatische Schwierigkeit, Übungsmodus, Profil | veröffentlicht, Test von Livius offen |
 | 1b. Demo und Vollversion | aus einem Code zwei Ausgaben: «demo» und «full» | offen |
 | 2. Garage | Hauptmenü mit drehbarem 3D-Auto, Autowahl, Profil, Coins, Shop, Trophy Road, Werbung für eigene Spiele in der Demo | offen |
 | 3. Atmosphäre | Ton, Zuschauer und Leben am Streckenrand, TV-Regie, Trailer | offen |
