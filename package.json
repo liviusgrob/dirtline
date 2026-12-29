@@ -10,6 +10,7 @@
     "test": "node --test \"tests/*.test.ts\"",
     "sim": "node tools/sim.ts",
     "sim:novice": "node tools/novice.ts",
+    "sim:season": "node tools/season.ts",
     "shots": "node tools/shots.mjs",
     "plan": "node tools/plan-track.ts",
     "check:view": "node tools/check-view.mjs",
