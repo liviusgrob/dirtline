@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import { NEUTRAL, type CarInput } from '../src/sim/car.ts';
-import { circuitItems, obstaclesFrom } from '../src/sim/layout.ts';
+import { circuitItems, obstaclesFrom, trainingItems } from '../src/sim/layout.ts';
 import { GATES, LESSONS, School, SKIP_AFTER } from '../src/sim/lessons.ts';
 import { rotate, v3, wrapAngle } from '../src/sim/math.ts';
 import { CASUAL, Novice } from '../src/sim/novice.ts';
@@ -10,10 +10,12 @@ import { lastBend, Practice } from '../src/sim/practice.ts';
 import { makeRng } from '../src/sim/rng.ts';
 import { DT, initPhysics } from '../src/sim/sim.ts';
 import { bendsOf, RALLYCROSS, Track } from '../src/sim/track.ts';
+import { SIGNS, STRETCHES, TRAINING } from '../src/sim/training.ts';
 
 await initPhysics();
-const track = new Track(RALLYCROSS);
-const obstacles = obstaclesFrom(circuitItems(track), [], track);
+// The lessons are driven on their own ground, one bend alone on the circuit.
+const track = new Track(TRAINING), circuit = new Track(RALLYCROSS);
+const obstacles = obstaclesFrom(trainingItems(track), [], track), beside = obstaclesFrom(circuitItems(circuit), [], circuit);
 
 /** Presses keys like a person who does what the lesson says. */
 function pupil(school: School): () => CarInput {
@@ -27,15 +29,15 @@ function pupil(school: School): () => CarInput {
     const i = { ...novice.drive(car, at) };
     if (id === 'gas') return { ...NEUTRAL, throttle: 1 };
     if (id === 'steer') {
-      const g = GATES.find((x) => x.s > at.s + 2) ?? { s: 1030, d: 0 };
+      const g = GATES.find((x) => x.s > at.s + 2) ?? { s: 336, d: 0 };
       const f = rotate(st.rotation, v3(0, 0, 1)), p = track.position(g.s + 3, g.d);
       const a = wrapAngle(Math.atan2(p.x - st.position.x, p.z - st.position.z) - Math.atan2(f.x, f.z)) - st.angular.y * 0.25;
       return { ...i, steer: Math.abs(a) > 0.04 ? Math.sign(a) : 0 };
     }
-    if (id === 'lift') return { ...i, brake: 0, throttle: at.s > 1028 && at.s < 1085 ? 0 : 1 };
-    if (id === 'drift' && at.s > 488 && hand < 0.35) { hand += DT; return { ...i, steer: -1, brake: 0, handbrake: true }; }
-    if (id === 'catch') return { ...i, steer: at.s < 988 ? 0 : school.race.judge.turned > 0.2 ? -1 : i.steer };
-    if (id === 'jump') return { ...i, throttle: 1, brake: 0, steer: at.s > 268 && at.s < 300 ? 0 : i.steer };
+    if (id === 'lift') return { ...i, brake: 0, throttle: at.s > 590 && at.s < 646 ? 0 : 1 };
+    if (id === 'drift' && at.s > 726 && hand < 0.35) { hand += DT; return { ...i, steer: -1, brake: 0, handbrake: true }; }
+    if (id === 'catch') return { ...i, steer: at.s < 832 ? 0 : school.race.judge.turned > 0.2 ? -1 : i.steer };
+    if (id === 'jump') return { ...i, throttle: 1, brake: 0, steer: at.s > 922 && at.s < 962 ? 0 : i.steer };
     return i;
   };
 }
@@ -85,7 +87,7 @@ test('time almost stands still at the moment that counts, until the key is press
   const at = (brake: number): number => {
     const school = new School({ track, seed: 1, obstacles, from: LESSONS.findIndex((l) => l.id === 'brake') });
     let slow = 0;
-    while (school.tries === 0 && school.race.entries[0]!.at.s < 160) {
+    while (school.tries === 0 && school.race.entries[0]!.at.s < 468) {
       if (school.pace < 0.1) slow += DT / school.pace;
       school.step({ ...NEUTRAL, throttle: brake && slow > 0.5 ? 0 : 1, brake: slow > 0.5 ? brake : 0 });
     }
@@ -96,10 +98,10 @@ test('time almost stands still at the moment that counts, until the key is press
 });
 
 test('every bend can be practised over and over', () => {
-  const bends = bendsOf(track.def);
-  bends.forEach((b, i) => { assert.equal(lastBend(track, b.from + 3), i); assert.equal(lastBend(track, b.to + 5), i); });
+  const bends = bendsOf(circuit.def);
+  bends.forEach((b, i) => { assert.equal(lastBend(circuit, b.from + 3), i); assert.equal(lastBend(circuit, b.to + 5), i); });
   bends.forEach((_, i) => {
-    const p = new Practice({ track, seed: 1, bend: i, help: 4, assists: { steering: true, stability: true }, obstacles });
+    const p = new Practice({ track: circuit, seed: 1, bend: i, help: 4, assists: { steering: true, stability: true }, obstacles: beside });
     for (let t = 0; t < 40 && p.tries < 2; t += DT) p.step(p.race.pilots[0]!.driver.drive(p.race.sim.cars[0]!));
     assert.equal(p.clean, 2, `bend ${i + 1}: ${p.tries} tries, ${p.message}`);
     assert.ok(p.best! > 2 && p.best! < 20);
@@ -135,4 +137,20 @@ test('after three failed tries the lesson gets easier, after five it can be left
   assert.equal(school.lesson.id, 'brake');
   assert.equal(school.tries, 0);
   assert.equal(school.skippable, false);
+});
+
+test('every lesson has its own stretch, with its sign at the beginning and room beside it', () => {
+  const items = trainingItems(track);
+  LESSONS.forEach((l, i) => {
+    const [from, to] = STRETCHES[l.id as keyof typeof STRETCHES], sign = SIGNS[i]!.s;
+    assert.ok(l.from >= from && l.from < to, `${l.id} begins at ${l.from}`);
+    assert.ok(sign > l.from + 10 && sign < l.from + 26, `sign of ${l.id}`);
+    assert.equal(items.filter((it) => it.type === 'sign' && it.n === i).length, 1);
+    for (const g of [...(l.gates ?? []), ...(l.cones ?? [])]) assert.ok(g.s > from && g.s < to && Math.abs(g.d) < track.half(g.s));
+  });
+  for (const it of items) {
+    const { edge } = track.locate(it.x, it.z);
+    if (it.type !== 'gantry') assert.ok(edge > 0.4, `${it.type} on the road`);
+    if (['hangar', 'tower', 'tent', 'truck', 'block'].includes(it.type)) assert.ok(edge > (it.type === 'block' ? 5 : 20), `${it.type} ${edge.toFixed(1)} m beside the road`);
+  }
 });

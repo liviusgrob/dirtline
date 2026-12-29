@@ -28,6 +28,15 @@ export const TRAINING: TrackDef = {
   finishAt: 8,
   asphalt: [[-2, 668], [1102, 1210]],
   bumps: [[688, 728]],
+  open: true,
+  margin: 175,
+  pavement: [
+    // The runway: the lap uses the middle of it and turns off before its ends.
+    { s: 340, d: 0, length: 400, width: 30 },
+    // The apron in front of the hangar and under it, and the way there.
+    { s: 330, d: -78, length: 104, width: 52 },
+    { s: 300, d: -33, length: 16, width: 40 },
+  ],
   joker: { from: 1083, to: 1206, out: 15, leave: 32, join: 34, halfWidth: 4.5 },
 };
 
@@ -35,3 +44,8 @@ export const TRAINING: TrackDef = {
 export const STRETCHES = {
   gas: [8, 152], steer: [204, 338], brake: [360, 516], lift: [523, 666], drift: [672, 794], catch: [798, 892], jump: [868, 992], joker: [1038, 1196],
 } as const satisfies Record<string, readonly [number, number]>;
+
+/** Where the sign of each lesson stands, in the order of the lessons: a little ahead of its beginning, 1 = left of the road. */
+export const SIGNS: { s: number; side: 1 | -1 }[] = [
+  { s: 27, side: 1 }, { s: 226, side: 1 }, { s: 392, side: 1 }, { s: 548, side: 1 }, { s: 692, side: 1 }, { s: 820, side: 1 }, { s: 893, side: 1 }, { s: 1058, side: 1 },
+];

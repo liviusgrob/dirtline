@@ -16,8 +16,8 @@ export const CAMERA_LABEL: Record<CameraName, string> = { chase: 'Chase', hood: 
 /** `from` = where its stretch begins, `d` = metres from the middle of the road (positive = left), `wide` = metres of scene kept in the frame. */
 export interface Spot { from: number; s: number; d: number; h: number; wide: number }
 
-/** Fixed cameras around the circuit, each a good look at the next stretch. */
-const SPOTS: Spot[] = [
+/** Fixed cameras around each course, each a good look at the next stretch. */
+const SPOTS: Record<string, Spot[]> = { rallycross: [
   { from: 52, s: 152, d: 12.5, h: 1.5, wide: 10 },      // braking for T1
   { from: 142, s: 226, d: 18.5, h: 2.7, wide: 12 },     // out of T1
   { from: 258, s: 322, d: -10.5, h: 1.3, wide: 10 },    // jump 1
@@ -29,14 +29,25 @@ const SPOTS: Spot[] = [
   { from: 926, s: 1028, d: 11, h: 1.2, wide: 10 },      // the fast straight
   { from: 1040, s: 1122, d: 18.5, h: 2.7, wide: 12 },   // T6
   { from: 1132, s: 66, d: 13.5, h: 2.6, wide: 12 },     // out of T7 over the line
-];
+], training: [
+  { from: 0, s: 138, d: 15, h: 1.5, wide: 11 },         // the first straight
+  { from: 150, s: 236, d: 17, h: 1.7, wide: 13 },       // the gates, with the hangar behind
+  { from: 300, s: 424, d: -16, h: 1.4, wide: 11 },      // up the runway
+  { from: 430, s: 520, d: 18, h: 2.6, wide: 12 },       // the bend at its end
+  { from: 530, s: 652, d: -15, h: 1.4, wide: 11 },
+  { from: 668, s: 752, d: 21, h: 2.8, wide: 13 },       // the hairpin on gravel
+  { from: 790, s: 886, d: 15, h: 1.4, wide: 11 },
+  { from: 890, s: 978, d: -13, h: 1.2, wide: 12 },      // the jump, against the sun
+  { from: 992, s: 1110, d: -16, h: 2.4, wide: 14 },     // the joker lane
+] };
+export const spotsOf = (track: Track): Spot[] => SPOTS[track.def.id] ?? SPOTS.rallycross!;
 
 /** The picture behind the main menu: compass direction of the look in degrees, the rest in metres. */
 export const STILL = { heading: -68, dist: 7, high: 1.3, aim: 0.22, side: 1.05, fov: 35 };
 
 /** Metres from a place to the nearest fixed camera: nothing tall may grow in front of a lens. */
 export function toLens(track: Track): (x: number, z: number) => number {
-  const at = SPOTS.map((p) => track.position(p.s, p.d));
+  const at = spotsOf(track).map((p) => track.position(p.s, p.d));
   return (x, z) => at.reduce((least, p) => Math.min(least, Math.hypot(p.x - x, p.z - z)), Infinity);
 }
 
@@ -49,7 +60,7 @@ export class CameraRig {
   /** True right after a cut. */
   cut = true;
   private readonly camera: PerspectiveCamera;
-  private readonly track: Track;
+  track: Track;
   private readonly aim = new Vector3();
   private readonly heading = new Vector3(0, 0, 1);
   private readonly speedLag = new Vector3();
@@ -172,7 +183,7 @@ export class CameraRig {
 
   private trackside(pos: Vector3, state: CarState, speed: number, dt: number): void {
     const cam = this.camera;
-    const s = this.track.locate(pos.x, pos.z).s;
+    const s = this.track.locate(pos.x, pos.z).s, SPOTS = spotsOf(this.track);
     // Keep a camera a little past its stretch, so it does not flip at the border.
     const into = (i: number): number => this.track.wrap(s - SPOTS[i]!.from);
     const span = (i: number): number => this.track.wrap(SPOTS[(i + 1) % SPOTS.length]!.from - SPOTS[i]!.from);

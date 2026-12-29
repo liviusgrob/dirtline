@@ -87,8 +87,9 @@ export class Visitor {
     await page.addInitScript(clockwork, pad);
     await page.goto(url);
     // Nothing turns the clock while the page is loading; a few frames help the loading screen away.
+    // Drawing stays on until the stage is built: the light of the sky is drawn once, then.
     for (let i = 0; i < 500; i++) {
-      if (await page.evaluate(() => { window.clockwork.draw = false; for (let k = 0; k < 4; k++) window.clockwork.frame(); return !!window.dirtline?.started && !document.getElementById('loading'); })) return v;
+      if (await page.evaluate(() => { const w = window.clockwork; w.draw = !window.dirtline?.renderer; for (let k = 0; k < 4; k++) w.frame(); return !!window.dirtline?.started && !document.getElementById('loading'); })) return v;
       await page.waitForTimeout(150);
     }
     throw new Error('the game did not start');

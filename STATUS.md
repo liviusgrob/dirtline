@@ -1,11 +1,11 @@
 # STATUS
 
-**Überarbeitung von Block 1: fertig bis auf das eigene Gelände der Rally School.** Dessen Plan wartet auf die Freigabe von Livius. Alles liegt im Pull Request, noch nicht auf `main`. Block 1b ist nicht begonnen.
+**Überarbeitung von Block 1: gebaut.** Die Rally School hat jetzt ihr eigenes Gelände, den alten Flugplatz Falkenried. Es fehlt der Test von Livius. Block 1b ist nicht begonnen.
 
 ## Offen, braucht Livius
 
-1. **Streckenplan der Rally School freigeben:** `docs/TRACK-TRAINING.md`. Bis dahin laufen die Lektionen auf Lindenhof.
-2. **Danach testen:** Rally School, Startbildschirm, Menüs, Fahrhilfe «Full». Mit `?guest=1` startet das Spiel wie beim allerersten Besuch.
+1. **Block 1b freigeben**, wenn der Test gut war.
+2. **Testen:** Rally School auf Falkenried, Übergang ins Schlussrennen, Startbildschirm, Menüs, Fahrhilfe «Full». Mit `?guest=1` startet das Spiel wie beim allerersten Besuch.
 3. **Leistung** mit `?bench=1` und Taste F messen, auch im Hauptmenü und in der Rally School.
 4. **Controller:** Menüs und Rally School mit einem echten Gerät ausprobieren. Hier ist nur ein nachgestelltes geprüft.
 5. **Vor dem Umstellen des Repositories auf privat:** GitHub Pages braucht dann einen bezahlten Plan, und mit dem neuen Namen ändert sich die Adresse der Seite.
@@ -14,6 +14,9 @@
 
 - **Fehler aus dem Test:** Die Hinweise schauen voraus und rechnen Fahrtrichtung und Drehung ein. Nach 3 Fehlversuchen hilft das Spiel stärker, nach 5 kommt «Next lesson». Volle Hilfe lenkt in Kurven nur mit, wenn der Spieler einlenkt. Auto im Gegenlicht aufgehellt, Ideallinie breiter und dunkel hinterlegt. Controller-Symbole erst nach einer echten Taste.
 - **Startbildschirm** über der echten Szene mit fahrendem Auto. Nichts startet mehr von selbst.
+- **Falkenried** (`src/sim/training.ts`, `src/render/airfield.ts`): Landebahn mit Rissen, verblassten Markierungen und Gras in den Fugen, Hangar, Tower, Fahrerlager, offener Himmel. Jede Lektion hat ihren Abschnitt und ihr Schild. Die Sonne ist dieselbe wie auf Lindenhof.
+- **Zwei Orte im Speicher:** `src/render/stage.ts` baut beide Strecken beim Laden. Der Wechsel ins Schlussrennen läuft hinter dem Übergang.
+- **Schatten aufgehellt:** Reifen, Schilder und Boden bekommen im Schatten zusätzliches Himmelslicht (`shadeFill` in `src/render/look.ts`). In der Sonne ändert sich nichts.
 - **Rally School:** Tore mit Nummer und Pfeilen (`src/render/gates.ts`), Pylonen, die umfallen, Anzeige ohne Kasten, Übergang zwischen den Lektionen, Abschlussbild. Zu finden unter Settings › Game.
 - **Hauptmenü:** Auto mitten im Sprung, Wechsel von Auto und Lackierung sofort sichtbar.
 - **Pause und Settings:** fünf Einträge, kurzer Countdown beim Weiterfahren, ein Fenster mit vier Reitern. «Sound» fehlt, bis es Ton gibt.
@@ -94,7 +97,7 @@ Seither, `npm run check:budget` mit dichterer Stichprobe, Grenze 400 Draw Calls 
 | Motorhaube | 295 | 0,96 Mio. |
 | Cockpit | 304 | 0,95 Mio. |
 
-Ideallinie und Tore kosten einen bis zwei Draw Calls. In den Menüs sind es höchstens 245 Draw Calls und 0,81 Mio. Dreiecke, in den Lektionen auf Lindenhof 278 und 0,78 Mio. Nach dem Laden entstehen keine Shader, Texturen oder Puffer mehr, geprüft vom Startbildschirm über Rally School, Autowechsel und Rennen bis zum Übungsmodus (`npm run check:hitches`). Echte Bildzeiten kann nur Livius messen.
+Ideallinie und Tore kosten einen bis zwei Draw Calls. In den Menüs sind es höchstens 245 Draw Calls und 0,81 Mio. Dreiecke, auf Falkenried mit acht Autos 321 und 1,16 Mio. (`npm run check:budget -- --school 1`), in der Schule fährt nur eines. Nach dem Laden entstehen keine Shader, Texturen oder Puffer mehr, geprüft vom Startbildschirm über Rally School, Schlussrennen auf Lindenhof, Autowechsel und Rennen bis zum Übungsmodus (`npm run check:hitches`). Echte Bildzeiten kann nur Livius messen.
 
 ### Sicht
 
@@ -103,9 +106,11 @@ Ideallinie und Tore kosten einen bis zwei Draw Calls. In den Menüs sind es höc
 
 ## Bekannte Schwächen und Fehler
 
-1. **Die Rally School steht noch auf Lindenhof**, die Lektionen haben keine eigenen Abschnitte.
-2. **Tiefe Schatten sind sehr dunkel:** In der langen Kurve und bei der Joker Lap verschwinden Reifenstapel und Schild fast.
+1. **Der Waldrand auf Falkenried ist eine gleichmässige Reihe** und wirkt aus der Nähe flach.
+2. **Transporter, Zelte und Tower sind einfach gebaut.** Aus dem Auto passt das, beim Blick aus wenigen Metern nicht.
 3. **Die Strecke ist leer:** keine Zuschauer, kein Fahrerlager. Das kommt in Block 3, wie Ton und TV-Regie.
+- **Laden dauert länger:** hier ohne Grafikkarte 7,6 statt 5,7 s, weil beide Strecken vorbereitet werden.
+- Bilder der Lektionen vor Falkenried sind zu dunkel: Das Aufnahme-Werkzeug zeichnete das Himmelslicht nicht. Im Spiel selbst war es immer da.
 - Der Fahrerwert zählt nur beendete Rennen. Wer jedes Mal abbricht, behält seine Stufe.
 - Die Lenkhilfe ist auf einen simulierten Anfänger abgestimmt, nicht auf Menschen.
 - Hände und Handschuhe im Cockpit sind einfach gebaut. Auf dem Handy nicht spielbar.

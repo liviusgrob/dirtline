@@ -408,6 +408,7 @@ export class Curtain {
   private time = -1;
   private hold = HOLD;
   private middle: (() => void) | null = null;
+  private shut = false;
   constructor(parent: HTMLElement) { const words = el('div'); words.append(this.line, this.word); this.root.append(el('i'), words); this.root.hidden = true; parent.append(this.root); }
 
   /** While true nothing answers to the keys. */
@@ -419,6 +420,7 @@ export class Curtain {
   pass(middle: () => void, word = '', line = ''): void {
     if (this.middle) return;
     this.middle = middle;
+    this.shut = false;
     this.time = 0;
     this.hold = word ? READ : HOLD;
     this.word.textContent = word;
@@ -431,7 +433,8 @@ export class Curtain {
   frame(ms: number): void {
     if (this.time < 0) return;
     this.time += Math.min(ms, 40);
-    if (this.middle && this.time >= IN) { const run = this.middle; this.middle = null; this.place(); run(); }
+    // One picture later: the panel has to be on the screen before the slow work begins.
+    if (this.middle && this.time >= IN && !this.shut) { this.shut = true; this.time = IN; } else if (this.middle && this.time >= IN) { const run = this.middle; this.middle = null; this.place(); run(); }
     if (this.time >= IN + this.hold + OUT) { this.time = -1; this.root.hidden = true; return; }
     this.place();
   }

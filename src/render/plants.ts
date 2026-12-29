@@ -9,7 +9,7 @@ import { fbm2, makeRng, noise2, type Rng } from '../sim/rng.ts';
 import type { Track } from '../sim/track.ts';
 import type { Fields, Thing } from './field.ts';
 import { toLens } from './cameras.ts';
-import { dryness, visualHeight } from './ground.ts';
+import { dryness, SLAB, visualHeight } from './ground.ts';
 import type { Lighting, ShaderPatch } from './lighting.ts';
 
 export const wind = { value: 0 };
@@ -92,6 +92,17 @@ export function treeSpots(track: Track, seed: number, sun: { x: number; z: numbe
       const pick = rnd();
       const at = track.locate(x, z);
       if (at.edge < 11 || lens(x, z) < 9) continue;
+      if (track.def.open) {
+        // An airfield: wood only at the horizon, before it a few birches in twos and threes.
+        if (track.paved(x, z) > 0) continue;
+        const group = smoothstep(0.34, 0.5, fbm2(x / 34, z / 34, 2, 66)) * smoothstep(30, 44, at.edge) * (1 - smoothstep(70, 90, at.edge));
+        if (keep > group * 0.13 + (at.d < 0 ? 0 : 1) * smoothstep(100, 128, at.edge + 22 * noise2(x / 60, z / 60, 91)) * 0.95) continue;
+        const far = at.d > 0 && at.edge > 88;
+        const kind = far && pick > 0.3 ? Math.floor(((pick * 31.7) % 1) * 4.999) : BIRCH + (yaw > 3.1 ? 1 : 0);
+        const scale = (far ? 0.7 : 0.6) + size * 0.42;
+        out.push({ x, z, scale, yaw, kind, edge: at.edge, trunk: 0.16 * scale });
+        continue;
+      }
       const wood = fbm2(x / 48, z / 48, 3, 90);
       // Forest closes in with distance; near the track only groups and single trees.
       let density = smoothstep(0.12, 0.42, wood) * smoothstep(12, 26, at.edge) * 0.55 + smoothstep(48, 74, at.edge) * 0.95;
@@ -173,7 +184,7 @@ export class Plants {
     const q = new Quaternion();
     const turn = new Quaternion();
     const rnd2 = makeRng(978);
-    const lens = toLens(track);
+    const lens = toLens(track), paved = track.slabs.length > 0;
     for (let gx = minX; gx < maxX; gx += size) {
       for (let gz = minZ; gz < maxZ; gz += size) {
         const x = gx + rnd() * 0.6;
@@ -182,12 +193,13 @@ export class Plants {
         const yaw = rnd() * 6.28;
         const vary = rnd();
         const at = track.locate(x, z);
-        if (at.edge < 0.9 || at.edge > 40 || lens(x, z) < 2.5) continue;
+        if (at.edge < 0.9 || at.edge > (track.def.open ? 62 : 40) || lens(x, z) < 2.5) continue;
         // Bare near the track, dense in the meadow, thinner far away where the texture is enough.
         const bare = noise2(x / 5, z / 5, 33) * 0.35;
-        const cover = smoothstep(0.9, 4.6, at.edge + bare * 4) * (1 - 0.72 * smoothstep(14, 36, at.edge));
+        const cover = smoothstep(0.9, 4.6, at.edge + bare * 4) * (1 - (track.def.open ? 0.8 : 0.72) * smoothstep(track.def.open ? 10 : 14, 36, at.edge));
         if (roll > cover * density) continue;
-        const dry = dryness(x, z, at);
+        if (paved && track.paved(x, z) > 0.1) continue;
+        const dry = dryness(x, z, at, track.def.open);
         const s = (0.62 + 0.55 * vary) * lerp(0.62, 1.15, smoothstep(1, 8, at.edge)) * (1 + 0.45 * smoothstep(16, 36, at.edge));
         const e = 0.7;
         normal.set(track.height(x - e, z) - track.height(x + e, z), 2 * e, track.height(x, z - e) - track.height(x, z + e)).normalize();
@@ -199,10 +211,27 @@ export class Plants {
         things.push({ m, shape: kind, rank: rnd2(), c: kind > 1 ? new Color(v * 0.74, v * 0.74, v * 0.92) : new Color(v * lerp(0.92, 1.05, dusty), v * lerp(0.95, 0.94, dusty), v * lerp(0.95, 0.86, dusty)) });
       }
     }
+    this.joints(track, things, density);
     fields.add(things, {
       name: 'grass', size: 12, material, order: 6,
       levels: [{ shapes: shapes(26, 1), to: 16 }, { shapes: shapes(13, 1.35), to: 42 }, { shapes: shapes(7, 1.75), to: 150, share: (d) => 1.2 - d / 190 }],
     }, this.group);
+  }
+
+  /** Grass that has grown out of the joints of the old concrete; low where cars drive, dense where they never do. */
+  private joints(track: Track, things: Thing[], density: number): void {
+    const rnd = makeRng(501), L = 1.5;
+    for (const b of track.slabs) for (const across of [false, true]) {
+      const [far, wide] = across ? [b.width, b.length] : [b.length, b.width];
+      for (let lane = Math.ceil(-wide / SLAB) * SLAB; lane <= wide; lane += SLAB) for (let t = -far + L / 2; t < far; t += L) {
+        const u = across ? lane : t, v = across ? t : lane;
+        const x = b.x + b.sin * u + b.cos * v, z = b.z + b.cos * u - b.sin * v;
+        const at = track.locate(x, z), out = smoothstep(-3.5, 1, at.edge), pick = rnd(), high = rnd(), order = rnd();
+        if (pick > (0.05 + 0.75 * out) * smoothstep(-0.25, 0.25, noise2(x / 9, z / 9, 77)) * (0.4 + 0.6 * density)) continue;
+        const s = (0.16 + 0.42 * high) * (0.45 + 0.55 * out), yaw = Math.atan2(b.sin, b.cos) + (across ? Math.PI / 2 : 0), tone = 0.7 + 0.35 * high;
+        things.push({ m: new Matrix4().compose(new Vector3(x, visualHeight(track, x, z, at) - 0.02, z), new Quaternion().setFromAxisAngle(UP, yaw), new Vector3(0.16, s, 1)), shape: high > 0.4 ? 2 : 0, rank: order, c: new Color(tone, tone * 0.98, tone * 0.9) });
+      }
+    }
   }
 
   private details(track: Track, lighting: Lighting, fields: Fields, models: { shrub: GLTF; dryGrass: GLTF }, density: number): void {
@@ -229,7 +258,8 @@ export class Plants {
         const p = track.position(s, side * (track.sample(track.width, s) + lerp(lo, hi, rnd() ** 1.6)));
         if (p.x < minX || p.x > maxX || p.z < minZ || p.z > maxZ) continue;
         const at = track.locate(p.x, p.z);
-        if (at.edge < lo || noise2(p.x / 7, p.z / 7, key.length) < -0.1 || lens(p.x, p.z) < (key === 'shrub' ? 13 : 7)) continue;
+        if (at.edge < lo || noise2(p.x / 7, p.z / 7, key.length) < -0.1 || lens(p.x, p.z) < (key === 'shrub' ? 13 : 7) || track.paved(p.x, p.z) > 0) continue;
+        if (track.def.open && key === 'shrub' && (at.edge < 14 || rnd() < 0.5)) continue;
         const k = lerp(s0, s1, rnd());
         const mesh = Math.floor(rnd() * meshes.length);
         const m = new Matrix4().compose(new Vector3(p.x, visualHeight(track, p.x, p.z, at) - 0.02, p.z), new Quaternion().setFromAxisAngle(UP, rnd() * 6.28), new Vector3(k, k * (0.8 + 0.4 * rnd()), k));

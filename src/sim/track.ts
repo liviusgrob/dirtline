@@ -33,7 +33,15 @@ export interface TrackDef {
   /** Stretches with braking bumps [from, to]. */
   bumps?: [number, number][];
   joker?: JokerDef;
+  /** Flat, open land all around instead of hills and banks. */
+  open?: boolean;
+  /** Metres of land beside the course, up to the edge of the world. */
+  margin?: number;
+  /** Old concrete beside the road: a rectangle seen from a point of the centre line, lengthwise along its direction. */
+  pavement?: Pavement[];
 }
+
+export interface Pavement { s: number; d: number; length: number; width: number }
 
 /** The longer extra lane everyone takes once: runs beside the main road. */
 export interface JokerDef {
@@ -153,6 +161,9 @@ export class Track {
   /** Centre of the joker lane per sample. */
   readonly jokerOffset: Float64Array;
 
+  /** The concrete areas in the world: middle, direction and half sizes. */
+  readonly slabs: { x: number; z: number; sin: number; cos: number; length: number; width: number }[];
+
   private readonly cells: Uint16Array;
   private readonly cellsX: number;
   private readonly cellsZ: number;
@@ -214,13 +225,15 @@ export class Track {
       if (j) this.jokerOffset[i] = j.out * smoothstep(j.from, j.from + j.leave, s) * (1 - smoothstep(j.to - j.join, j.to, s));
     }
 
-    const margin = 130;
+    const margin = def.margin ?? 130;
     let minX = Infinity, maxX = -Infinity, minZ = Infinity, maxZ = -Infinity;
     for (let i = 0; i < n; i++) {
       minX = Math.min(minX, this.x[i]!); maxX = Math.max(maxX, this.x[i]!);
       minZ = Math.min(minZ, this.z[i]!); maxZ = Math.max(maxZ, this.z[i]!);
     }
     this.bounds = { minX: minX - margin, maxX: maxX + margin, minZ: minZ - margin, maxZ: maxZ + margin };
+
+    this.slabs = (def.pavement ?? []).map((p) => { const { x, z, heading } = this.position(p.s, p.d); return { x, z, sin: Math.sin(heading), cos: Math.cos(heading), length: p.length / 2, width: p.width / 2 }; });
 
     this.cellsX = Math.ceil((this.bounds.maxX - this.bounds.minX) / CELL) + 1;
     this.cellsZ = Math.ceil((this.bounds.maxZ - this.bounds.minZ) / CELL) + 1;
@@ -380,10 +393,11 @@ export class Track {
     for (const [a, b] of this.def.bumps ?? []) if (s > a && s < b) road += rough * 0.012 * Math.sin((s * 2 * Math.PI) / 3.4) * smoothstep(a, a + 14, s) * (1 - smoothstep(b - 12, b, s));
 
     // A swept-up rim of gravel; thicker where cars run wide.
-    const wide = 0.1 + 0.22 * smoothstep(0.008, 0.035, Math.abs(k)) * (Math.sign(-k) === Math.sign(d) ? 1 : 0.35);
+    const paved = this.paved(px, pz);
+    const wide = (1 - paved) * (0.1 + 0.22 * smoothstep(0.008, 0.035, Math.abs(k)) * (Math.sign(-k) === Math.sign(d) ? 1 : 0.35));
     road += rough * wide * (0.75 + 0.25 * this.along(s, 5, d > 0 ? 1.5 : 7.5, seed + 9)) * Math.exp(-(((edge - 0.55) / 0.7) ** 2));
 
-    const land = this.terrain(px, pz, at);
+    const land = this.def.open ? this.plain(px, pz, at, paved) : this.terrain(px, pz, at);
     const t = smoothstep(0.6, 11, edge);
     return lerp(road, land, t);
   }
@@ -400,6 +414,25 @@ export class Track {
     // The land climbs towards the forest and hides the edge of the world.
     const rim = 9 * smoothstep(45, 125, at.edge);
     return base + rolling * smoothstep(0, 30, at.edge) + bank + rim + 0.25;
+  }
+
+  /** Open land: level, with a slope down from whatever is higher, and a low rise at the horizon. */
+  private plain(px: number, pz: number, at: TrackPoint, paved: number): number {
+    const seed = this.def.seed;
+    const base = lerp(this.sample(this.elevation, at.s) - 0.1, 0.15, smoothstep(2, 30, at.edge));
+    const rolling = 0.55 * fbm2(px / 70, pz / 70, 3, seed + 20) * smoothstep(4, 40, at.edge) + 0.12 * fbm2(px / 6, pz / 6, 2, seed + 30) * smoothstep(1, 6, at.edge) + 0.08;
+    return base + rolling * (1 - paved) + 5 * smoothstep(85, 165, at.edge);
+  }
+
+  /** 1 on the old concrete beside the road, 0 off it. */
+  paved(px: number, pz: number): number {
+    let most = 0;
+    for (const b of this.slabs) {
+      const x = px - b.x, z = pz - b.z;
+      const out = Math.max(Math.abs(x * b.sin + z * b.cos) - b.length, Math.abs(x * b.cos - z * b.sin) - b.width);
+      if (out < 1.2) most = Math.max(most, 1 - smoothstep(-0.2, 1.2, out));
+    }
+    return most;
   }
 
   /**
@@ -434,6 +467,7 @@ export class Track {
   /** What the tyre stands on. */
   surface(at: TrackPoint, px: number, pz: number): SurfaceId {
     const ragged = at.edge + 0.45 * noise2(px / 2.2, pz / 2.2, this.def.seed + 60);
+    if (ragged >= -0.35 && this.slabs.length > 0 && this.paved(px, pz) > 0.5) return 'asphalt';
     if (ragged < -0.35) return !at.joker && this.sample(this.tarmac, at.s) > 0.5 ? 'asphalt' : 'gravel';
     if (ragged < 1.6) return 'loose';
     return 'grass';
