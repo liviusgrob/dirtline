@@ -2,9 +2,10 @@ import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import { NEUTRAL, type CarInput } from '../src/sim/car.ts';
 import { circuitItems, obstaclesFrom } from '../src/sim/layout.ts';
-import { GATES, LESSONS, School } from '../src/sim/lessons.ts';
+import { GATES, LESSONS, School, SKIP_AFTER } from '../src/sim/lessons.ts';
 import { rotate, v3, wrapAngle } from '../src/sim/math.ts';
 import { CASUAL, Novice } from '../src/sim/novice.ts';
+import { Pupil } from '../src/sim/pupil.ts';
 import { lastBend, Practice } from '../src/sim/practice.ts';
 import { makeRng } from '../src/sim/rng.ts';
 import { DT, initPhysics } from '../src/sim/sim.ts';
@@ -61,7 +62,7 @@ test('whoever does not do it stays in the lesson and hears why', () => {
     for (let t = 0; t < 40 && school.tries < 5; t += DT) school.step({ ...NEUTRAL, ...over });
     assert.equal(school.index, from);
     assert.equal(school.tries, 5, `${id}: ${school.tries} tries`);
-    assert.equal(school.ease, 1);
+    assert.equal(school.ease, 2);
     assert.equal(school.message, message);
   };
   only({ throttle: 1 }, 'brake', 'No brakes: press {brake} before the bend');
@@ -104,4 +105,34 @@ test('every bend can be practised over and over', () => {
     assert.ok(p.best! > 2 && p.best! < 20);
     p.race.sim.world.free();
   });
+});
+
+// Whoever presses what lights up has to pass, however late and however he presses.
+for (const [from, { id }] of LESSONS.entries()) {
+  test(`${id}: pressing only the keys that light up is enough`, () => {
+    const presses = id === 'steer' ? [0, 0.125, 0.25].flatMap((delay) => [false, true].map((taps) => ({ delay, taps }))) : [{ delay: 0.25, taps: false }];
+    for (const car of ['delta', 'e30'] as const) for (const how of presses) {
+      const school = new School({ track, seed: 1, obstacles, from, car }), pupil = new Pupil(how);
+      while (school.index === from && school.tries < 5 && pupil.clock < 120) school.step(pupil.press(school));
+      assert.ok(school.index > from, `${car}, ${JSON.stringify(how)}: ${school.tries} tries, ${school.message}`);
+      school.race.sim.world.free();
+    }
+  });
+}
+
+test('after three failed tries the lesson gets easier, after five it can be left out', () => {
+  const school = new School({ track, seed: 1, obstacles, from: 1 });
+  const ease: number[] = [];
+  while (school.tries < SKIP_AFTER) {
+    const before = school.tries;
+    assert.equal(school.skippable, false);
+    while (school.tries === before) school.step({ ...NEUTRAL, steer: 1 });
+    ease.push(school.ease);
+  }
+  assert.deepEqual(ease, [0, 0, 1, 1, 2]);
+  assert.equal(school.skippable, true);
+  school.skip();
+  assert.equal(school.lesson.id, 'brake');
+  assert.equal(school.tries, 0);
+  assert.equal(school.skippable, false);
 });

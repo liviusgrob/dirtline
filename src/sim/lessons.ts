@@ -4,7 +4,7 @@
 
 import { AIDS, type AidSpec } from './aids.ts';
 import type { CarInput } from './car.ts';
-import { clamp, dot, rotate, v3 } from './math.ts';
+import { clamp, dot, rotate, v3, wrapAngle } from './math.ts';
 import { Race } from './race.ts';
 import { DT, type Obstacle } from './sim.ts';
 import type { Track, TrackPoint } from './track.ts';
@@ -28,8 +28,12 @@ export interface Look {
   input: CarInput;
   joker: boolean;
   time: number;
-  /** 0 = first three tries, then 1, after six tries 2. */
+  /** 0 = first three tries, then 1, after five tries 2. */
   ease: number;
+  /** Keys that bring the car to a place on the road: distance and offset from the middle. */
+  toward: (s: number, d: number) => Control[];
+  /** Keys that keep the car on the way the help would drive. */
+  along: (joker?: boolean) => Control[];
 }
 export interface Verdict { progress: number; done?: boolean; failed?: string; now?: Control[] }
 
@@ -56,12 +60,25 @@ export interface Lesson {
   aids: Partial<AidSpec>;
   /** What the aids become after three tries. */
   more: Partial<AidSpec>;
+  /** After three tries the car leans this much towards the key that is lit, 0..1. */
+  lead?: number;
   /** Turns the car at this place, rad/s. */
   kick?: { s: number; yaw: number };
   /** From here on time almost stands still until the player does the one thing that counts. */
   moment?: { s: number; done: (i: CarInput) => boolean };
   begin: () => (l: Look) => Verdict;
 }
+
+/** Tries after which the lesson gets easier, and after which it can be left out. */
+export const HELP_AFTER = 3, SKIP_AFTER = 5;
+
+/**
+ * Seconds the light on a key is ahead of the car: somebody sees it, presses, and
+ * the car needs a moment to answer. A light for the present would always be late.
+ */
+const AHEAD = 0.26, SWING = 0.4;
+/** Radians to the target at which a key lights up, and at which it goes out again. */
+const LIGHT = 0.07, DARK = 0.015;
 
 /** That long the game waits: in seconds of the race, and how slowly they pass. */
 const WAIT = 0.3, CRAWL = 0.08;
@@ -77,15 +94,14 @@ export const LESSONS: Lesson[] = [
   },
   {
     id: 'steer', text: 'Steer through the three gates', keys: ['left', 'right'], good: 'Clean through all three', hint: 'Slower now: aim at the next gate early', off: 'Off the road: shorter taps on {left} and {right}', spin: 'Too much steering: use short taps',
-    from: 900, d: 0, speed: 12, cruise: 12, gates: GATES, aids: { line: 'none', steer: 0, brake: 0 }, more: { line: 'none', steer: 0, brake: 0 },
+    from: 900, d: 0, speed: 12, cruise: 12, gates: GATES, aids: { line: 'none', steer: 0, brake: 0 }, more: { line: 'none', steer: 0, brake: 0 }, lead: 0.4,
     begin: () => {
       let next = 0;
       return (l) => {
         const g = GATES[next]!;
-        // The key that leads to the gate lights up.
-        const now: Control[] = g.d > l.at.d + 1 ? ['left'] : g.d < l.at.d - 1 ? ['right'] : [];
+        const now = l.toward(g.s + 2, g.d);
         if (l.at.s < g.s) return { progress: next / 3, now };
-        if (Math.abs(l.at.d - g.d) > 2.1 + 0.12 * l.ease) return { progress: next / 3, failed: 'Missed the gate: start to steer earlier' };
+        if (Math.abs(l.at.d - g.d) > 2.1 + 0.3 * l.ease) return { progress: next / 3, failed: 'Missed the gate: start to steer earlier' };
         next++;
         return { progress: next / 3, done: next === 3 };
       };
@@ -101,7 +117,8 @@ export const LESSONS: Lesson[] = [
         if (l.input.brake > 0.3 && l.at.s < 172) used = true;
         if (l.at.s > 172 && !used) return { progress: 0.6, failed: 'No brakes: press {brake} before the bend' };
         if (l.at.s > 164 && l.at.s < 172 && l.speed > 19.5 + l.ease) return { progress: 0.6, failed: 'Too fast: brake before the bend' };
-        return { progress: l.way / 152, done: l.at.s > 214, now: l.at.s < 166 ? ['brake'] : ['right'] };
+        const slow = l.speed < 15;
+        return { progress: l.way / 152, done: l.at.s > 214, now: l.at.s < 128 ? ['gas'] : l.at.s < 172 && !slow ? ['brake'] : [...(l.speed < 11 ? ['gas' as const] : []), ...l.along()] };
       };
     },
   },
@@ -115,7 +132,7 @@ export const LESSONS: Lesson[] = [
         if (l.input.brake > 0.3) return { progress: 0, failed: 'No brake this time: only let go of {gas}' };
         if (l.at.s > 1020 && l.at.s < 1078 && l.input.throttle < 0.2) lifted += DT;
         if (l.at.s > 1078 && lifted < 0.35) return { progress: 0.5, failed: 'Still on {gas}: let go before you turn in' };
-        return { progress: clamp(l.way / 145, 0, 1), done: l.at.s > 1110 };
+        return { progress: clamp(l.way / 145, 0, 1), done: l.at.s > 1110, now: l.at.s < 1028 ? ['gas'] : [...(l.at.s > 1085 || l.speed < 12 ? ['gas' as const] : []), ...l.along()] };
       };
     },
   },
@@ -124,15 +141,15 @@ export const LESSONS: Lesson[] = [
     from: 425, d: 1, speed: 17, most: 18, aids: { steer: 0.45, brake: 1, calm: 0.5 }, more: { calm: 0.8, steer: 0.55 },
     moment: { s: 492, done: (i) => i.handbrake },
     begin: () => {
-      let held = 0, used = false, after = 0;
+      let held = 0, used = false, after = 0, pulled = 0;
       return (l) => {
         const goal = 0.7 - 0.15 * l.ease;
         const bend = l.at.s > 476 && l.at.s < 574;
-        if (l.input.handbrake && bend) used = true;
+        if (l.input.handbrake && bend) { used = true; pulled += DT; }
         if (bend && used && Math.abs(l.slide) > 0.2 && l.speed > 4) held += DT;
         if (held >= goal) after += DT;
         if (l.at.s > 576 && held < goal) return { progress: held / goal, failed: used ? 'Hardly a slide: hold {hand} a little longer' : 'No slide: tap {hand} while you turn in' };
-        return { progress: held / goal, done: after > 0.6, now: l.at.s < 478 ? [] : used ? ['right'] : ['right', 'hand'] };
+        return { progress: held / goal, done: after > 0.6, now: l.at.s < 478 ? ['gas'] : pulled < 0.25 || (pulled < 0.6 && Math.abs(l.slide) < 0.25) ? ['right', 'hand'] : [...(l.speed < 13 ? ['gas' as const] : []), ...l.along()] };
       };
     },
   },
@@ -171,7 +188,7 @@ export const LESSONS: Lesson[] = [
     id: 'joker', text: 'Once per race: take the joker lane on the left with {left}', keys: ['left'], good: 'Joker lap done', hint: 'Keep left with {left}, the car helps you in', off: 'Off the road: brake a little and keep left', spin: 'Turned round: slower into the joker lane',
     from: 750, d: 4, speed: 14, most: 17, aids: { steer: 0.62 }, more: { steer: 0.8 },
     moment: { s: 796, done: (i) => i.steer > 0.3 },
-    begin: () => (l) => ({ progress: clamp(l.way / 125, 0, 1), done: l.joker && l.at.s > 872, failed: l.at.s > 834 && !l.at.joker ? 'Missed it: keep left before the tyre stacks' : undefined, now: l.at.s < 826 ? ['left'] : ['right'] }),
+    begin: () => (l) => ({ progress: clamp(l.way / 125, 0, 1), done: l.joker && l.at.s > 872, failed: l.at.s > 834 && !l.at.joker ? 'Missed it: keep left before the tyre stacks' : undefined, now: [...(l.speed < 13 ? ['gas' as const] : []), ...l.along(true)] }),
   },
 ];
 
@@ -185,6 +202,8 @@ export class School {
   progress = 0;
   /** What was wrong last time, or the praise at the end of a lesson. */
   message = '';
+  /** Counts up with every message, so that the same one twice is seen twice. */
+  said = 0;
   state: 'drive' | 'passed' = 'drive';
   /** Keys to light up at this moment. */
   now: Control[] = [];
@@ -195,6 +214,7 @@ export class School {
   private time = 0;
   private rest = 0;
   private kicked = false;
+  private lit: Control | null = null;
   private still = 0;
   /** The moment of the lesson: how long the game has waited, and whether the key has come. */
   private waited = 0;
@@ -208,8 +228,10 @@ export class School {
   }
 
   get lesson(): Lesson { return LESSONS[Math.min(this.index, LESSONS.length - 1)]!; }
-  /** 0, or how much extra help there is: 1 after three failed tries, 2 after six. */
-  get ease(): number { return Math.min(2, Math.floor(this.tries / 3)); }
+  /** 0, or how much extra help there is: 1 after three failed tries, 2 after five. */
+  get ease(): number { return this.tries >= SKIP_AFTER ? 2 : this.tries >= HELP_AFTER ? 1 : 0; }
+  /** Nobody is kept in a lesson for ever: after five tries it may be left out. */
+  get skippable(): boolean { return this.tries >= SKIP_AFTER && this.state === 'drive'; }
   private get waiting(): boolean {
     const { moment } = this.lesson;
     return moment !== undefined && this.state === 'drive' && !this.pressed && this.waited < WAIT && this.race.entries[0]!.at.s >= moment.s;
@@ -234,6 +256,7 @@ export class School {
     this.look = lesson.begin();
     this.time = 0;
     this.kicked = false;
+    this.lit = null;
     this.still = 0;
     this.waited = 0;
     this.pressed = false;
@@ -241,6 +264,28 @@ export class School {
     this.now = [];
     this.cuts++;
   }
+
+  /** Which of the two steering keys turns the car to this place, seen from where it will be when the finger moves. */
+  private toward(s: number, d: number): Control[] {
+    const { race } = this, st = race.sim.cars[0]!.state, { track } = race;
+    const p = track.position(track.wrap(s), d), f = rotate(st.rotation, v3(0, 0, 1));
+    const yaw = dot(st.angular, rotate(st.rotation, v3(0, 1, 0)));
+    const nose = Math.atan2(f.x, f.z) + yaw * SWING + race.judge.slide * 0.5;
+    const angle = wrapAngle(Math.atan2(p.x - st.position.x - st.velocity.x * AHEAD, p.z - st.position.z - st.velocity.z * AHEAD) - nose);
+    const side = angle > 0 ? 'left' : 'right';
+    if (Math.abs(angle) > LIGHT) this.lit = side;
+    else if (this.lit !== side || Math.abs(angle) < DARK) this.lit = null;
+    return this.lit ? [this.lit] : [];
+  }
+
+  private along(joker = false): Control[] {
+    const { race } = this, { at } = race.entries[0]!, { driver } = race.aids!;
+    const s = at.s + 7 + Math.max(0, race.sim.cars[0]!.state.speed) * 0.75;
+    return this.toward(s, joker ? race.track.sample(race.track.jokerLine.offset, s) : driver.offsetAt(race.track.wrap(s)));
+  }
+
+  /** Leaves this lesson out. */
+  skip(): void { if (!this.finished) this.next(); }
 
   private next(): void {
     this.index++;
@@ -261,6 +306,7 @@ export class School {
     if (this.waiting) { if (lesson.moment!.done(human)) this.pressed = true; else this.waited += DT; }
     if (lesson.cruise !== undefined) { input.throttle = clamp((lesson.cruise * (1 - 0.12 * this.ease) - v) * 0.6 + 0.15, 0, 1) * clamp(1.6 - Math.abs(race.judge.slide) * 5, 0, 1); input.brake = 0; }
     if (lesson.most !== undefined) input.throttle *= clamp((lesson.most - v) * 0.8, 0, 1);
+    if (lesson.lead !== undefined && this.ease > 0 && this.state === 'drive') input.steer = clamp(input.steer + (Number(this.now.includes('left')) - Number(this.now.includes('right'))) * lesson.lead, -1, 1);
     const { kick } = lesson;
     // Straight on until then: the car must not wander to its line.
     if (kick && this.state === 'drive') race.aids!.spec.steer = this.kicked ? (this.ease > 0 ? lesson.more : lesson.aids).steer! : 0;
@@ -280,17 +326,19 @@ export class School {
     const verdict = this.look({
       at, way: race.track.ahead(lesson.from, at.s), speed: Math.max(0, st.speed), slide: judge.slide, turned: judge.turned, yaw: dot(st.angular, rotate(st.rotation, v3(0, 1, 0))),
       airborne: st.airborne > 0, input: human, joker: race.entries[0]!.jokerLap !== null, time: this.time, ease: this.ease,
+      toward: (s, d) => this.toward(s, d), along: (joker) => this.along(joker),
     });
     this.progress = clamp(verdict.progress, 0, 1);
     this.now = verdict.now ?? lesson.keys;
     const wrong = judge.spins > 0 ? lesson.spin : judge.offs + judge.crashes > 0 ? lesson.off : verdict.failed ?? (this.still > 3 ? 'Standing still: hold {gas}' : undefined);
     if (wrong) { this.fail(wrong); return; }
-    if (verdict.done) { this.state = 'passed'; this.progress = 1; this.message = lesson.good; this.rest = 1.3; race.aids!.spec = { ...AIDS[4] }; this.assists.calm = 1; }
+    if (verdict.done) { this.state = 'passed'; this.progress = 1; this.message = lesson.good; this.said++; this.rest = 1.3; race.aids!.spec = { ...AIDS[4] }; this.assists.calm = 1; }
   }
 
   private fail(why: string): void {
     this.tries++;
     this.message = why;
+    this.said++;
     this.put();
   }
 }

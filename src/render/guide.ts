@@ -13,7 +13,7 @@ import { keepId } from './fleet.ts';
 import type { Lighting } from './lighting.ts';
 
 /** Half the width of the band in metres, and the length of one piece. */
-const HALF = 0.7;
+const HALF = 0.8;
 const STEP = 1;
 const POSTS = 8;
 
@@ -35,7 +35,7 @@ export class Guide {
     g.setIndex(new BufferAttribute(index, 1));
     const material = new ShaderMaterial({
       transparent: true, depthWrite: false, side: 2, polygonOffset: true, polygonOffsetFactor: -4, polygonOffsetUnits: -4,
-      uniforms: { uSpeed: { value: 0 }, uAt: { value: 0 }, uLength: { value: track.length }, uJoker: { value: 0 }, uGreen: { value: 1 }, uRed: { value: 1 } },
+      uniforms: { uSpeed: { value: 0 }, uAt: { value: 0 }, uLength: { value: track.length }, uJoker: { value: 0 }, uGreen: { value: 1 }, uRed: { value: 1 }, uNear: { value: 2 } },
       vertexShader: /* glsl */`
         attribute vec3 aJoker; attribute vec2 aWay; attribute vec2 aPlan;
         uniform float uJoker;
@@ -46,7 +46,7 @@ export class Guide {
           gl_Position = projectionMatrix * viewMatrix * vec4(mix(position, aJoker, uJoker), 1.0);
         }`,
       fragmentShader: /* glsl */`
-        uniform float uSpeed, uAt, uLength, uGreen, uRed;
+        uniform float uSpeed, uAt, uLength, uGreen, uRed, uNear;
         varying vec2 vWay; varying float vPlan;
         // A row of shapes; far away, where they get too small, an even tone.
         float row(float x, float share) {
@@ -56,23 +56,28 @@ export class Guide {
         }
         void main() {
           float ahead = mod(vWay.x - uAt + uLength * 0.5, uLength) - uLength * 0.5;
-          float seen = smoothstep(2.0, 7.0, ahead) * (1.0 - smoothstep(55.0, 95.0, ahead));
+          float seen = smoothstep(uNear, uNear + 4.0, ahead) * (1.0 - smoothstep(70.0, 115.0, ahead));
           if (seen <= 0.0) discard;
           float u = abs(vWay.y), edge = fwidth(vWay.y);
           float over = uSpeed - vPlan;
           float lift = smoothstep(-1.0, -0.4, over), brake = smoothstep(1.0, 1.8, over) * uRed;
-          float go = row(vWay.x / 3.0, 0.62) * (1.0 - smoothstep(0.42, 0.42 + edge * 1.5, u));
-          float ease = row((vWay.x + u * 0.8) / 1.8, 0.55) * (1.0 - smoothstep(0.72, 0.72 + edge * 1.5, u));
-          float stop = row(vWay.x / 1.1, 0.66) * (1.0 - smoothstep(1.0 - edge * 1.5, 1.0, u));
-          float a = mix(mix(go * uGreen, ease, lift), stop, brake);
-          vec3 c = mix(mix(vec3(0.05, 0.62, 0.20), vec3(1.0, 0.58, 0.02), lift), vec3(1.0, 0.05, 0.02), brake);
-          gl_FragColor = vec4(c, a * seen * 0.8);
+          float go = row(vWay.x / 3.0, 0.66) * (1.0 - smoothstep(0.46, 0.46 + edge * 1.5, u));
+          float ease = row((vWay.x + u * 0.8) / 1.8, 0.6) * (1.0 - smoothstep(0.72, 0.72 + edge * 1.5, u));
+          float stop = row(vWay.x / 1.1, 0.7) * (1.0 - smoothstep(0.86 - edge * 1.5, 0.86, u));
+          float shape = mix(mix(go * uGreen, ease, lift), stop, brake);
+          // A dark bed below the shapes: pale gravel and dust are as bright as the colours themselves.
+          float half_ = mix(mix(0.6, 0.86, lift), 1.0, brake);
+          float bed = (1.0 - smoothstep(half_ - 0.14 - edge, half_, u)) * mix(uGreen, 1.0, max(lift, brake));
+          vec3 c = mix(mix(vec3(0.03, 1.15, 0.30), vec3(1.7, 0.92, 0.03), lift), vec3(1.7, 0.07, 0.03), brake);
+          float a = max(shape * 0.94, bed * 0.42);
+          gl_FragColor = vec4(mix(vec3(0.012, 0.02, 0.022), c, shape * 0.94 / max(a, 0.001)), a * seen);
         }`,
     });
     keepId(material);
     this.line = new Mesh(g, material);
     this.line.frustumCulled = false;
-    this.line.renderOrder = 3;
+    // After the dust: whoever drives in a cloud needs the line most.
+    this.line.renderOrder = 9;
     this.line.visible = false;
     this.group.add(this.line);
 
@@ -116,7 +121,7 @@ export class Guide {
   }
 
   /** What the player sees this frame; `null` hides it. */
-  update(view: { line: AidSpec['line']; speed: number; s: number; joker: number; /** Without the red part: the task is only to lift. */ lift?: boolean } | null): void {
+  update(view: { line: AidSpec['line']; speed: number; s: number; joker: number; /** Without the red part: the task is only to lift. */ lift?: boolean; /** Seen from the seat: begins further away, past the bonnet. */ inside?: boolean } | null): void {
     this.line.visible = view !== null && view.line !== 'none';
     if (!view) return;
     const u = this.line.material.uniforms;
@@ -124,6 +129,7 @@ export class Guide {
     u.uAt!.value = view.s;
     u.uJoker!.value = view.joker > 0.5 ? 1 : 0;
     u.uRed!.value = view.lift ? 0 : 1;
+    u.uNear!.value = view.inside ? 5 : 2;
     u.uGreen!.value = view.line === 'full' ? 1 : 0;
   }
 

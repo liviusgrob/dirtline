@@ -7,7 +7,7 @@ export const ROOT = fileURLToPath(new URL('..', import.meta.url));
 
 /** Serves `dist` and answers when it can be reached. Call `kill` on the result. */
 export async function serve(port) {
-  const server = spawn(process.execPath, ['node_modules/vite/bin/vite.js', 'preview', '--port', String(port), '--strictPort', '--bypass-lock'], { stdio: ['ignore', 'ignore', 'inherit'], cwd: ROOT });
+  const server = spawn(process.execPath, ['node_modules/vite/bin/vite.js', 'preview', ...(process.env.DIST ? ['--outDir', process.env.DIST] : []), '--port', String(port), '--strictPort', '--bypass-lock'], { stdio: ['ignore', 'ignore', 'inherit'], cwd: ROOT });
   for (let i = 0; i < 60; i++) {
     if (server.exitCode !== null) throw new Error(`no server on port ${port}`);
     try { await fetch(`http://localhost:${port}/`); return server; } catch { await new Promise((r) => setTimeout(r, 250)); }

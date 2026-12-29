@@ -51,8 +51,9 @@ export class Input {
       }
       const a = KEYS[e.code];
       if (!a || e.repeat) return;
+      this.device = 'keyboard';
       // A focused button answers to Enter by itself.
-      if (a === 'confirm') return;
+      if (a === 'confirm' && document.activeElement instanceof HTMLElement && document.activeElement !== document.body) return;
       e.preventDefault();
       act(a);
     });
@@ -66,9 +67,11 @@ export class Input {
   poll(): void {
     const pad = this.pad();
     if (!pad) { this.padDown.clear(); return; }
+    // Only a real press counts, never the stick: a worn one drifts by itself.
+    if (pad.buttons.some((b) => b.pressed && b.value > 0.3)) this.device = 'gamepad';
     for (const [button, action] of PAD) {
       const on = pad.buttons[button]?.pressed ?? false;
-      if (on && !this.padDown.has(button)) { this.padDown.add(button); this.device = 'gamepad'; this.act(action); }
+      if (on && !this.padDown.has(button)) { this.padDown.add(button); this.act(action); }
       if (!on) this.padDown.delete(button);
     }
   }
@@ -85,14 +88,14 @@ export class Input {
     const pad = this.pad();
     if (pad) {
       const axis = pad.axes[0] ?? 0;
-      const dead = 0.08;
+      // While somebody plays on the keyboard a drifting stick must not steer either.
+      const dead = this.device === 'gamepad' ? 0.08 : 0.3;
       // Fine near the centre, full lock at the stop.
       const x = Math.abs(axis) < dead ? 0 : ((Math.abs(axis) - dead) / (1 - dead)) ** 1.35 * Math.sign(axis);
       const gas = pad.buttons[7]?.value ?? 0;
       const brake = pad.buttons[6]?.value ?? 0;
       const hand = pad.buttons[0]?.pressed ?? false;
-      if (x !== 0 || gas > 0.03 || brake > 0.03 || hand) this.device = 'gamepad';
-      if (x !== 0) input.steer = clamp(-x, -1, 1);
+      if (x !== 0 && input.steer === 0) input.steer = clamp(-x, -1, 1);
       input.throttle = Math.max(input.throttle, gas);
       input.brake = Math.max(input.brake, brake);
       input.handbrake ||= hand;

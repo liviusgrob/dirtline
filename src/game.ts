@@ -202,7 +202,7 @@ export async function start(canvas: HTMLCanvasElement, ui: HTMLElement, options:
     const e = player === null ? null : race.entries[player]!;
     rig.lift = aids && aids.level > 0 ? LIFT : 0;
     const on = aids && e && hero.index === player && rig.mode !== 'track' && !race.autopilot && e.finished === null && e.out === null;
-    guide.update(on ? { line: aids.spec.line, speed: states[player!]!.speed, s: track.locate(states[player!]!.position.x, states[player!]!.position.z).s, joker: aids.driver.joker, lift: school?.lesson.lift } : null);
+    guide.update(on ? { line: aids.spec.line, speed: states[player!]!.speed, s: track.locate(states[player!]!.position.x, states[player!]!.position.z).s, joker: aids.driver.joker, lift: school?.lesson.lift, inside: rig.inside } : null);
   };
   const draw = (states: CarState[], dt: number, shutter: number): void => {
     place(states);
@@ -417,6 +417,8 @@ export async function start(canvas: HTMLCanvasElement, ui: HTMLElement, options:
     fresh();
     hud.say('Last lesson: one lap against three drivers', 5);
   };
+  /** Leaves out a lesson that will not work out. */
+  const nextLesson = (): void => { if (school?.skippable) { school.skip(); if (!school.finished) moved(school.cuts); } };
   const graduate = (finished: boolean): void => { profile.school.seen = true; if (finished) profile.school.done = true; saveProfile(store, profile); };
   const skip = (): void => { graduate(false); toMenu(); hud.say('You find the lessons again under "How to drive"', 5); };
 
@@ -471,7 +473,7 @@ export async function start(canvas: HTMLCanvasElement, ui: HTMLElement, options:
   };
 
   const result = new ResultPanel(ui);
-  const board = new SchoolBoard(ui);
+  const board = new SchoolBoard(ui, () => nextLesson());
   const start = new StartMenu(ui, race.laps, {
     race: () => { begin(0); hud.say(input.hints === 'gamepad' ? 'RT throttle, LT brake, A handbrake, Y camera, B reset' : 'W A S D or arrows, Space handbrake, C camera, R reset', 6); },
     watch: () => { begin(null); hud.say('C changes the camera, arrow up and down the driver', 5); },
@@ -507,7 +509,7 @@ export async function start(canvas: HTMLCanvasElement, ui: HTMLElement, options:
   const act = (a: Action): void => {
     const open = paused ? menu.panel : done ? result.panel : choosing ? start.panel : null;
     if (open && (a === 'up' || a === 'down')) walk(open, a === 'up' ? -1 : 1);
-    else if (a === 'confirm') { if (open && document.activeElement instanceof HTMLButtonElement) document.activeElement.click(); }
+    else if (a === 'confirm') { if (open && document.activeElement instanceof HTMLButtonElement) document.activeElement.click(); else if (!open && input.hints !== 'gamepad') nextLesson(); }
     else if (a === 'pause') { if (choosing || done) return; if (school || finale) skip(); else setPause(!paused); }
     else if (a === 'stats') stats.toggle();
     else if (a === 'tuning') tune.toggle();
@@ -517,7 +519,7 @@ export async function start(canvas: HTMLCanvasElement, ui: HTMLElement, options:
     else if (me === null) return;
     else if (a === 'reset') { if (race.free) return; race.recover(me); snap(me); }
     else if (a === 'ghost') ghostOn();
-    else if (a === 'auto') { if (race.free || finale) return; auto = race.autopilot = !auto; if (auto) { aided = true; recorder.spoil(); } hud.say(auto ? 'Autopilot drives' : 'You drive'); }
+    else if (a === 'auto') { if (school) nextLesson(); if (race.free || finale) return; auto = race.autopilot = !auto; if (auto) { aided = true; recorder.spoil(); } hud.say(auto ? 'Autopilot drives' : 'You drive'); }
     else if (a === 'steerHelp') flip('steering', 'Countersteer assist');
     else if (a === 'stability') flip('stability', 'Stability assist');
   };
@@ -588,13 +590,13 @@ export async function start(canvas: HTMLCanvasElement, ui: HTMLElement, options:
       const hint = school.ease > 0 && !good;
       board.show({
         title: `How to drive, ${school.index + 1} of ${LESSONS.length + 1}`, text: hint ? l.hint : l.text, keys: l.keys, now: good ? [] : school.now, lift: l.lift ?? false,
-        progress: school.progress, message: school.message, mood: good ? 'good' : school.message ? 'bad' : '', steps: { done: school.index + (good ? 1 : 0), of: LESSONS.length + 1 }, leave: 'Skip the lessons',
+        progress: school.progress, message: school.message, mood: good ? 'good' : school.message ? 'bad' : '', steps: { done: school.index + (good ? 1 : 0), of: LESSONS.length + 1 }, leave: 'Skip the lessons', said: school.said, next: school.skippable,
       }, input.hints);
     } else if (practice) {
       const clean = /^(Clean|Your best)/.test(practice.message);
       board.show({
         title: `Practice, ${practice.tries === 0 ? 'first try' : `${practice.clean} of ${practice.tries} clean`}`, text: `Turn ${practice.bend + 1}${practice.best === null ? '' : `, best ${practice.best.toFixed(2)} s`}`, keys: [], now: [], lift: false,
-        progress: practice.progress, message: practice.message, mood: clean ? 'good' : practice.message ? 'bad' : '', steps: null, leave: 'Menu and back to the race',
+        progress: practice.progress, message: practice.message, mood: clean ? 'good' : practice.message ? 'bad' : '', steps: null, leave: 'Menu and back to the race', said: 1000 + practice.tries, next: false,
       }, input.hints);
     }
   };

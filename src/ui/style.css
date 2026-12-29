@@ -51,6 +51,7 @@ kbd { display: inline-block; font: 700 .82em/1.35 Arial, sans-serif; padding: 0 
 .school .keys .now { opacity: 1; background: #ffd23f; border-color: #b98a00; transform: translateY(2px); } .school .keys .now.lift { background: var(--ink); border-color: #b9b2a0; transform: translateY(-4px); box-shadow: 0 6px 0 -1px #0006; }
 .school .progress { height: 7px; background: #0007; overflow: hidden; } .school .progress i { display: block; height: 100%; background: var(--hot); transform-origin: left; transform: scaleX(0); } .school .progress .full { background: #35d45e; }
 .school .message { padding: 9px 18px; font-size: 19px; font-weight: 700; background: #a1260bf2; visibility: hidden; } .school .message.on { visibility: visible; } .school .message.good { background: #17653af2; }
+#ui .school .next { padding: 12px 18px; font-size: 17px; background: var(--hot); } .school .next kbd { margin-left: 10px; }
 .school .leave { position: fixed; left: 32px; bottom: 34px; font-size: 14px; text-shadow: 0 1px 5px #000a; } .school .leave kbd { margin-right: 8px; }
 .result .next { margin: 4px 0 0; font-size: 17px; }
 

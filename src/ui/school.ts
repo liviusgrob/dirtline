@@ -20,6 +20,9 @@ export function withKeys(text: string, hints: Hints): (Node | string)[] {
   });
 }
 
+/** Milliseconds a message stays. */
+const MESSAGE = 2000;
+
 export interface Board {
   /** Small line above: where we are. */
   title: string;
@@ -30,10 +33,14 @@ export interface Board {
   lift: boolean;
   progress: number;
   message: string;
+  /** Number of the message; a new one stays for its own two seconds. */
+  said: number;
   mood: 'good' | 'bad' | '';
   steps: { done: number; of: number } | null;
   /** What Esc does here. */
   leave: string;
+  /** Offered after many tries. */
+  next: boolean;
 }
 
 export class SchoolBoard {
@@ -46,17 +53,27 @@ export class SchoolBoard {
   private readonly message = el('div', 'message');
   private readonly leave = el('div', 'leave');
   private shown = '';
+  /** A message stays for a moment, not until the next one. */
+  private said = -1;
+  private until = 0;
   private caps: { box: HTMLElement; control: Control }[] = [];
 
-  constructor(parent: HTMLElement) {
+  private readonly next = el('button', 'next');
+
+  /** `next`: the player leaves this lesson out. */
+  constructor(parent: HTMLElement, next: () => void) {
     this.root.hidden = true;
+    this.next.onclick = next;
+    // Never focused: the space bar is the handbrake.
+    this.next.tabIndex = -1;
+    this.next.onmousedown = (e) => e.preventDefault();
     const card = el('div', 'card'), head = el('div', 'head'), body = el('div', 'body'), track = el('div', 'progress');
     head.append(this.title, this.steps);
     body.append(this.keys, this.text);
     track.append(this.bar);
     card.append(head, body, track);
     this.message.setAttribute('role', 'status');
-    this.root.append(card, this.message, this.leave);
+    this.root.append(card, this.message, this.next, this.leave);
     parent.append(this.root);
   }
 
@@ -64,8 +81,10 @@ export class SchoolBoard {
 
   show(b: Board, hints: Hints): void {
     this.root.hidden = false;
+    if (b.said !== this.said) { this.said = b.said; this.until = performance.now() + MESSAGE; }
+    if (performance.now() > this.until) b.message = '';
     // Written only when something changes; the bar moves with every frame.
-    const key = JSON.stringify([b.title, b.text, b.keys, b.message, b.mood, b.steps, b.lift, b.leave, hints]);
+    const key = JSON.stringify([b.title, b.text, b.keys, b.message, b.mood, b.steps, b.lift, b.leave, b.next, hints]);
     if (key !== this.shown) {
       this.shown = key;
       this.title.textContent = b.title;
@@ -73,6 +92,8 @@ export class SchoolBoard {
       this.message.replaceChildren(...withKeys(b.message, hints));
       this.message.className = `message ${b.mood}${b.message ? ' on' : ''}`;
       this.steps.replaceChildren(...Array.from({ length: b.steps?.of ?? 0 }, (_, i) => el('i', i < b.steps!.done ? 'done' : i === b.steps!.done ? 'here' : '')));
+      this.next.hidden = !b.next;
+      this.next.replaceChildren('Next lesson', el('kbd', '', hints === 'gamepad' ? 'View' : 'Enter'));
       this.caps = b.keys.map((control) => {
         const box = el('kbd', b.lift && control === 'gas' ? 'lift' : '', KEYS[hints][control]);
         if (hints === 'gamepad' || control === 'hand') box.classList.add('wide');
