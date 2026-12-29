@@ -76,7 +76,7 @@ export class Aids {
     const v = car.state.speed;
     this.choose(at, input.steer, dt);
     // The plan moves to where the player wants to be and drifts back to the line afterwards.
-    const room = track.def.halfWidth - 1.9;
+    const room = track.half(at.s) - 1.9;
     const plan = driver.offsetAt(at.s);
     const own = at.joker || driver.joker > 0.5 ? 0 : clamp(at.d, -room, room) - plan;
     this.shift += (clamp(own * 0.8, -spec.roam, spec.roam) - this.shift) * Math.min(1, dt * (input.steer === 0 ? 0.6 : 1.6));
@@ -97,7 +97,7 @@ export class Aids {
       // Wide of the line, or on the way off the road, there is less room for the same speed.
       const h = track.sample(track.heading, at.s), { velocity } = car.state;
       const across = velocity.x * Math.cos(h) - velocity.z * Math.sin(h);
-      const out = at.joker || driver.joker > 0.5 ? 0 : Math.max(0, Math.abs(at.d + across * 0.8) - track.def.halfWidth + 0.8);
+      const out = at.joker || driver.joker > 0.5 ? 0 : Math.max(0, Math.abs(at.d + across * 0.8) - track.half(at.s) + 0.8);
       const wide = Math.max(0, Math.abs(at.d - driver.offsetAt(at.s)) - 2.5);
       const bend = smoothstep(0.004, 0.012, Math.abs(track.sample(track.curvature, at.s)));
       const over = v - driver.speedAt(at.s + v * 0.12) * clamp(1 - wide * 0.04 * bend - out * 0.07, 0.6, 1);
