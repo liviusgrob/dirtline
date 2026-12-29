@@ -454,6 +454,8 @@ export class Fleet {
   readonly cars: CarView[] = [];
   private readonly models = new Map<string, Model>();
   private readonly paints: Paints;
+  /** Colours each car wears, as a place in the list of its model. */
+  private readonly worn: number[];
   private readonly contacts: Batch;
   private readonly sleeves: Batch;
   private readonly screen: Mesh;
@@ -468,6 +470,7 @@ export class Fleet {
     const count = specs.length;
     specs.forEach((spec, i) => this.cars.push(new CarView(i, spec)));
     this.paints = new Paints(count, Math.min(8, renderer.capabilities.getMaxAnisotropy()));
+    this.worn = specs.map((_, i) => i);
     specs.forEach((spec, i) => this.paints.draw(i, spec));
     const livery = this.paints.texture;
 
@@ -518,11 +521,13 @@ export class Fleet {
     return [...[...this.models.values()].flatMap((m) => m.batches), this.contacts, this.sleeves];
   }
 
-  /** Another model for car `i`, same driver and colours. */
-  change(i: number, spec: CarSpec): void {
-    if (this.cars[i]!.spec === spec) return;
-    this.cars[i]!.become(spec);
-    this.paints.draw(i, spec);
+  /** Another model or other colours for car `i`. */
+  change(i: number, spec: CarSpec, livery = i): void {
+    const car = this.cars[i]!;
+    if (car.spec === spec && this.worn[i] === livery) return;
+    if (car.spec !== spec) car.become(spec);
+    this.worn[i] = livery;
+    this.paints.draw(i, spec, livery);
   }
 
   /** Meshes in front of the onboard cameras of a car, for `npm run check:view`. */

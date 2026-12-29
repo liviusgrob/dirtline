@@ -11,15 +11,15 @@ import { lerp } from './sim/math.ts';
 import { lastBend, Practice } from './sim/practice.ts';
 import { RACERS } from './sim/racers.ts';
 import { Race, type RaceOptions } from './sim/race.ts';
-import { isCar, type CarId } from './cars/index.ts';
+import { CARS, isCar, type CarId } from './cars/index.ts';
 import { DT, initPhysics } from './sim/sim.ts';
 import { helpFor, outcomeOf, rate, strengthFor } from './sim/skill.ts';
 import { RALLYCROSS, Track } from './sim/track.ts';
 import { applyTuning, defaultTuning } from './sim/tuning.ts';
-import { helpOf, loadProfile, saveProfile } from './profile.ts';
+import { HELPS, helpOf, loadProfile, saveProfile } from './profile.ts';
 import { AIDS, type AidLevel } from './sim/aids.ts';
 import { loadAssets } from './render/assets.ts';
-import { CAMERAS, CAMERA_LABEL, CameraRig, type CameraName } from './render/cameras.ts';
+import { CAMERAS, CAMERA_LABEL, CameraRig, STILL, type CameraName, type View } from './render/cameras.ts';
 import { Effects } from './render/effects.ts';
 import { Fields } from './render/field.ts';
 import { Fleet } from './render/fleet.ts';
@@ -34,8 +34,9 @@ import { Props } from './render/props.ts';
 import { AutoResolution, GpuClock } from './render/resolution.ts';
 import { Bench } from './ui/bench.ts';
 import { Input, type Action } from './ui/input.ts';
-import { PauseMenu, Stats, TuningMenu } from './ui/hud.ts';
-import { HELP_LABEL, nextHelp, RaceHud, ResultPanel, StartMenu, walk } from './ui/raceui.ts';
+import { Stats, TuningMenu } from './ui/hud.ts';
+import { controlsTable, credits, Curtain, MainMenu, PauseMenu, Settings, StartScreen, type Look, type Setting, type Sheet } from './ui/menu.ts';
+import { RaceHud, ResultPanel } from './ui/raceui.ts';
 import { SchoolBoard } from './ui/school.ts';
 
 export const QUALITIES = ['auto', 'low', 'medium', 'high'] as const;
@@ -108,6 +109,9 @@ function assign(to: CarState, from: CarState): void {
 }
 
 const qa = new Quaternion(), qb = new Quaternion(), ONE = new Vector3(1, 1, 1);
+/** Seconds from the pause back into the race. */
+const COUNT = 2.4;
+const ORDINAL = ['first', 'second', 'third', 'fourth', 'fifth', 'sixth', 'seventh', 'eighth'];
 
 /** The state between two steps. */
 function blend(out: CarState, a: CarState, b: CarState, t: number): void {
@@ -180,6 +184,7 @@ export async function start(canvas: HTMLCanvasElement, ui: HTMLElement, options:
   const guide = new Guide(track, lighting);
   scene.add(guide.group);
   const rig = new CameraRig(camera, track);
+  rig.shakes = !options.shot && store.get('shake') === 'off' ? 0 : 1;
   rig.set(options.camera);
   const post = new Post(renderer, scene, camera, ...size(), { ao: level.ao, aoHalf: level.aoHalf, aoSamples: level.aoSamples, motionBlur: level.blur, bloom: level.bloom, smaa: level.smaa });
   const resize = (): void => {
@@ -201,7 +206,7 @@ export async function start(canvas: HTMLCanvasElement, ui: HTMLElement, options:
     const { aids, player } = race;
     const e = player === null ? null : race.entries[player]!;
     rig.lift = aids && aids.level > 0 ? LIFT : 0;
-    const on = aids && e && hero.index === player && rig.mode !== 'track' && !race.autopilot && e.finished === null && e.out === null;
+    const on = aids && e && hero.index === player && ['chase', 'hood', 'cockpit'].includes(rig.mode) && !race.autopilot && e.finished === null && e.out === null;
     guide.update(on ? { line: aids.spec.line, speed: states[player!]!.speed, s: track.locate(states[player!]!.position.x, states[player!]!.position.z).s, joker: aids.driver.joker, lift: school?.lesson.lift, inside: rig.inside } : null);
   };
   const draw = (states: CarState[], dt: number, shutter: number): void => {
@@ -234,7 +239,7 @@ export async function start(canvas: HTMLCanvasElement, ui: HTMLElement, options:
   const debug = {
     /** True once the cars are free to move. */
     started: false,
-    get race() { return race; }, get school() { return school; }, get practice() { return practice; }, profile, get sim() { return race.sim; }, get hero() { return hero; }, camera, rig, scene, effects, renderer, fleet, post,
+    get race() { return race; }, get school() { return school; }, get practice() { return practice; }, profile, still: STILL, get sim() { return race.sim; }, get hero() { return hero; }, camera, rig, scene, effects, renderer, fleet, post,
     draw: () => draw(race.sim.cars.map((c) => c.state), 0, 0.5),
     /** Photo mode: lets time pass without drawing. */
     run: (_seconds: number): void => {},
@@ -309,10 +314,14 @@ export async function start(canvas: HTMLCanvasElement, ui: HTMLElement, options:
   // ---- Playing.
   let auto = options.auto;
   let paused = false;
+  /** Seconds left of the countdown after a pause. */
+  let counting = 0;
+  /** The window changed while the picture stood still. */
+  let stale = false;
   /** Index of the car a person drives, or null while watching. */
   let me: number | null = null;
-  /** The start menu is open over a race that runs by itself. */
-  let choosing = !options.bench;
+  /** The menu picture that is open: a car on its lap, or one that hangs in the air. */
+  let front: 'start' | 'main' | null = options.bench ? null : 'start';
   let done = false;
   let after = 0;
   /** The result has been shown with everybody home. */
@@ -322,7 +331,12 @@ export async function start(canvas: HTMLCanvasElement, ui: HTMLElement, options:
   const shown = race.sim.cars.map((c) => copyState(c.state));
   let owed = 0;
   let last = performance.now();
-  const hud = new RaceHud(ui, race.sim.cars.map((c, i) => c.spec.liveries[i % c.spec.liveries.length]!).map((l) => (l.base === '#26282b' ? l.second : l.base)));
+  /** The car the player has chosen. */
+  const look: Look = { car: isCar(store.get('car')) ? store.get('car') as CarId : 'delta', paint: 0 };
+  look.paint = Math.min(CARS[look.car].liveries.length - 1, Math.max(0, Math.floor(Number(store.get('paint')) || 0)));
+  /** Whoever wears the colours of the player drives in the free ones. */
+  const wears = (i: number, mine: number | null): number => (mine === null ? i : i === 0 ? mine : i === mine ? 0 : i);
+  const hud = new RaceHud(ui, race.sim.cars.map(() => '#fff'));
   hud.root.hidden = options.bench;
   const recorder = new Recorder();
   let best: GhostLap | null = null;
@@ -345,8 +359,7 @@ export async function start(canvas: HTMLCanvasElement, ui: HTMLElement, options:
   const saveTuning = (): void => store.set('tuning', JSON.stringify(tuning));
   const tune = new TuningMenu(ui, tuning, saveTuning, (t) => hud.say(t));
   const flip = (key: 'steering' | 'stability', label: string): void => { assists[key] = !assists[key]; store.set(key, assists[key] ? 'on' : 'off'); hud.say(`${label} ${assists[key] ? 'on' : 'off'}`); };
-  const nextQuality = (): void => {
-    store.set('picture', QUALITIES[(QUALITIES.indexOf(savedQuality()) + 1) % QUALITIES.length]!);
+  const reload = (): void => {
     const url = new URL(location.href);
     url.searchParams.delete('q');
     location.href = url.href;
@@ -354,20 +367,22 @@ export async function start(canvas: HTMLCanvasElement, ui: HTMLElement, options:
   const snap = (i: number): void => { const c = race.sim.cars[i]!.state; assign(previous[i]!, c); assign(current[i]!, c); effects.jumped(i); if (i === hero.index) { rig.set(rig.mode); post.cut(); } };
   const follow = (i: number): void => { if (hero === fleet.cars[i]) return; hero = fleet.cars[i]!; rig.set(rig.mode); post.cut(); };
   /** Puts another race under the picture. The old one is thrown away unless `keep` is set. */
-  const change = (next: Race, player: number | null, keep = false): void => {
+  const change = (next: Race, player: number | null, keep = false, paint = player === null ? null : look.paint): void => {
     const old = race;
     me = player;
     race = next;
-    race.sim.cars.forEach((c, i) => fleet.change(i, c.spec));
+    race.sim.cars.forEach((c, i) => fleet.change(i, c.spec, wears(i, paint)));
+    hud.colors = race.sim.cars.map((c, i) => c.spec.liveries[wears(i, paint) % c.spec.liveries.length]!).map((l) => (l.base === '#26282b' ? l.second : l.base));
     if (!keep) old.sim.world.free();
     if (race.aids && race.aids.spec.line !== 'none' && laid !== race.aids.driver.commitment) { laid = race.aids.driver.commitment; guide.lay(race.aids.driver); }
     ghost = null;
     effects.clear();
     hero = fleet.cars[player ?? race.order[0]!]!;
     race.sim.cars.forEach((_, i) => snap(i));
-    rig.set(player === null ? 'track' : rig.mode === 'track' ? 'chase' : rig.mode);
+    rig.set(player === null ? 'track' : isDriving(rig.mode) ? rig.mode : 'chase');
     post.cut();
   };
+  const isDriving = (v: View): boolean => v === 'chase' || v === 'hood' || v === 'cockpit';
   /** Pace of the driver the line on the road was made for; other tuning makes another line. */
   let laid = 0;
   const fresh = (): void => { laid = 0; done = told = aided = rated = false; after = 0; seen = 0; note = ''; recorder.begin(false); for (const c of fleet.cars) c.dirt = 0.3; };
@@ -376,13 +391,17 @@ export async function start(canvas: HTMLCanvasElement, ui: HTMLElement, options:
     if (held) { held.race.sim.world.free(); held = null; }
     school = practice = null;
     finale = false;
-    choosing = false;
+    front = null;
+    frozen = null;
+    counting = 0;
+    hud.count(0);
     board.hide();
     guide.gates(null);
-    start.toggle(false);
-    result.close();
+    for (const s of sheets) s.toggle(false);
+    paused = false;
     input.menu = false;
-    setPause(false);
+    last = performance.now();
+    stats.restart();
   };
   const begin = (player: number | null): void => {
     seed++;
@@ -390,12 +409,63 @@ export async function start(canvas: HTMLCanvasElement, ui: HTMLElement, options:
     clear();
     const help = helpOf(profile);
     // The first race begins in the middle of the grid: somebody ahead, somebody behind.
-    change(player === null ? makeRace() : makeRace({ player, car: start.car, strength: strengthFor(profile.driver.rating), help, slot: profile.driver.races === 0 ? 5 : undefined }), player);
+    change(player === null ? makeRace() : makeRace({ player, car: look.car, strength: strengthFor(profile.driver.rating), help, slot: profile.driver.races === 0 ? 5 : undefined }), player);
     race.autopilot = auto;
     aided = auto;
     fresh();
   };
-  const toMenu = (): void => { auto = false; hud.say('', 0); begin(null); choosing = true; start.toggle(true); input.menu = true; };
+  // ---- The pictures behind the menus.
+  /** Drives the lonely car of the start screen. */
+  let chauffeur: Driver | null = null;
+  /** The car behind the main menu; it hangs in the air until something is chosen. */
+  let frozen: CarState | null = null;
+  const alone = (car: CarId): Race => new Race({ track, seed: 1, obstacles, car, player: 0, field: [0], free: true, assists: { steering: true, stability: true, calm: 0 } });
+  /** Start screen: one car on its lap, and a camera in no hurry. */
+  const toStart = (): void => {
+    clear();
+    auto = false;
+    front = 'start';
+    // A newcomer has no car yet and sees one of the field.
+    const fresher = !profile.school.seen && profile.driver.races === 0;
+    change(alone(fresher ? 'e30' : look.car), null, false, fresher ? 5 : look.paint);
+    race.place(0, 1010, 0, 20);
+    chauffeur = new Driver(track, race.sim.tuning, 0.72);
+    snap(0);
+    rig.set('tour');
+    post.cut();
+    startScreen.toggle(true);
+    input.menu = true;
+  };
+  /** Main menu: the chosen car over the second jump, against the sun. */
+  const leap = (): void => {
+    change(alone(look.car), null, false, look.paint);
+    const driver = new Driver(track, race.sim.tuning, 1), car = race.sim.cars[0]!;
+    hero.dirt = 0.12;
+    race.place(0, 560, driver.offsetAt(560), 25);
+    let air = 0;
+    for (let i = 0; i < 480 && air < 0.3; i++) {
+      race.step(driver.drive(car, { limit: Infinity, shift: 0, late: 0, pace: 1 }));
+      const state = race.sim.cars[0]!.state;
+      effects.step(race.sim.cars.map((c) => c.state), wheelWidth, DT, damages());
+      air = race.entries[0]!.at.s > 600 && state.wheels.every((w) => !w.contact) ? air + DT : 0;
+    }
+    frozen = copyState(car.state);
+    // A photograph: the wheels stand still.
+    for (const w of frozen.wheels) w.omega = 0;
+    for (const list of [previous, current]) assign(list[0]!, frozen);
+    for (let i = 0; i < 200; i++) effects.breeze(frozen, DT);
+    rig.set('still');
+    post.cut();
+  };
+  const toMenu = (): void => {
+    clear();
+    auto = false;
+    hud.say('', 0);
+    front = 'main';
+    leap();
+    menu.toggle(true);
+    input.menu = true;
+  };
   const again = (): void => { if (finale) finalRace(); else begin(me); };
 
   // ---- The tutorial: eight lessons, then a short race.
@@ -404,7 +474,7 @@ export async function start(canvas: HTMLCanvasElement, ui: HTMLElement, options:
   const learn = (): void => {
     auto = false;
     clear();
-    school = new School({ track, seed: 1, tuning, obstacles, car: start.car });
+    school = new School({ track, seed: 1, tuning, obstacles, car: look.car });
     change(school.race, 0);
     fresh();
     cuts = school.cuts;
@@ -413,14 +483,14 @@ export async function start(canvas: HTMLCanvasElement, ui: HTMLElement, options:
   const finalRace = (): void => {
     clear();
     finale = true;
-    change(makeRace({ player: 0, car: start.car, laps: 1, field: [0, 3, 5, 6], strength: 0, help: 4, slot: 3 }), 0);
+    change(makeRace({ player: 0, car: look.car, laps: 1, field: [0, 3, 5, 6], strength: 0, help: 4, slot: 3 }), 0);
     fresh();
     hud.say('Last lesson: one lap against three drivers', 5);
   };
   /** Leaves out a lesson that will not work out. */
   const nextLesson = (): void => { if (school?.skippable) { school.skip(); if (!school.finished) moved(school.cuts); } };
   const graduate = (finished: boolean): void => { profile.school.seen = true; if (finished) profile.school.done = true; saveProfile(store, profile); };
-  const skip = (): void => { graduate(false); toMenu(); hud.say('You find the lessons again under "How to drive"', 5); };
+  const skip = (): void => { graduate(false); toMenu(); hud.say('You find the Rally School under Settings, Game', 5); };
 
   // ---- One bend alone, while the race waits.
   let held: { race: Race; seen: number; hero: number; aided: boolean } | null = null;
@@ -428,7 +498,7 @@ export async function start(canvas: HTMLCanvasElement, ui: HTMLElement, options:
     if (me === null || held) return;
     const e = race.entries[me]!;
     held = { race, seen, hero: hero.index, aided };
-    practice = new Practice({ track, seed: 1, bend: lastBend(track, e.at.s), help: race.aids!.level, assists, tuning, obstacles, car: start.car });
+    practice = new Practice({ track, seed: 1, bend: lastBend(track, e.at.s), help: race.aids!.level, assists, tuning, obstacles, car: look.car });
     change(practice.race, 0, true);
     cuts = practice.cuts;
     setPause(false);
@@ -450,7 +520,6 @@ export async function start(canvas: HTMLCanvasElement, ui: HTMLElement, options:
   let cuts = 0;
   const moved = (now: number): void => { if (now === cuts) return; cuts = now; snap(0); if (school) guide.gates(school.lesson.gates ?? null); };
 
-  const setHelp = (): void => { profile.settings.help = nextHelp(profile.settings.help); saveProfile(store, profile); };
   /** Autopilot has driven a part of this race: it says nothing about the player. */
   let aided = false;
   let rated = false;
@@ -474,29 +543,64 @@ export async function start(canvas: HTMLCanvasElement, ui: HTMLElement, options:
 
   const result = new ResultPanel(ui);
   const board = new SchoolBoard(ui, () => nextLesson());
-  const start = new StartMenu(ui, race.laps, {
-    race: () => { begin(0); hud.say(input.hints === 'gamepad' ? 'RT throttle, LT brake, A handbrake, Y camera, B reset' : 'W A S D or arrows, Space handbrake, C camera, R reset', 6); },
-    watch: () => { begin(null); hud.say('C changes the camera, arrow up and down the driver', 5); },
-    school: learn,
-    help: () => profile.settings.help, helped: setHelp,
-    car: isCar(store.get('car')) ? store.get('car') as CarId : 'delta', chosen: (c) => store.set('car', c),
-  });
-  start.toggle(choosing);
-  const setPause = (on: boolean): void => { paused = on; menu.toggle(on); input.menu = on || choosing || done; if (!on) { last = performance.now(); stats.restart(); } };
+  const curtain = new Curtain(ui);
+  /** Changes the scene behind a curtain. */
+  const go = (run: () => void): (() => void) => () => curtain.pass(run);
+  const startScreen = new StartScreen(ui, 6, () => !profile.school.seen && profile.driver.races === 0, { school: go(() => learn()), menu: go(() => { profile.school.seen = true; saveProfile(store, profile); toMenu(); }) });
+  const menu = new MainMenu(ui, [
+    { label: 'Race', big: true, text: 'Six laps at Lindenhof against seven drivers.', run: go(() => { begin(0); hud.say(input.hints === 'gamepad' ? 'RT throttle, LT brake, A handbrake, Y camera, B reset' : 'W A S D or arrows, Space handbrake, C camera, R reset', 6); }) },
+    { label: 'Watch', text: 'Eight drivers race, you choose the camera and whom to follow.', run: go(() => { begin(null); hud.say(input.hints === 'gamepad' ? 'Y changes the camera, up and down the driver' : 'C changes the camera, arrow up and down the driver', 5); }) },
+  ], look, () => { store.set('car', look.car); store.set('paint', String(look.paint)); const puffs = effects.puffs.slice(); leap(); effects.puffs.splice(0, Infinity, ...puffs); }, () => settings.toggle(true));
+  menu.onBack = go(() => toStart());
   const racing = (): boolean => me !== null && !held && !finale && !race.free;
-  const menu = new PauseMenu(ui, [
-    { label: 'Continue', run: () => setPause(false) },
-    { label: 'Back to the race', run: back, when: () => held !== null },
-    { label: 'Practice this bend', run: drill, when: () => racing() && race.phase === 'race' && race.entries[me!]!.out === null && race.entries[me!]!.total > 60 },
-    { label: 'Restart race', run: () => again(), when: () => held === null },
-    { label: 'Leave race', run: () => toMenu() },
-    { label: 'Driving help', run: setHelp, state: () => `${HELP_LABEL[profile.settings.help]}, from the next race` },
-    { label: 'Countersteer assist', run: () => flip('steering', 'Countersteer assist'), state: () => (assists.steering ? 'on' : 'off') },
-    { label: 'Stability assist', run: () => flip('stability', 'Stability assist'), state: () => (assists.stability ? 'on' : 'off') },
-    { label: 'Ghost of the best lap', run: () => ghostOn(), state: () => (showGhost ? 'on' : 'off') },
-    { label: 'Picture quality', run: nextQuality, state: () => `${savedQuality()} (reloads)` },
-  ]);
-  const ghostOn = (): void => { showGhost = !showGhost; store.set('ghost', showGhost ? 'on' : 'off'); hud.say(`Ghost ${showGhost ? 'on' : 'off'}`); };
+  const unpause = (): void => { pause.toggle(false); input.menu = false; if (race.phase === 'race' && me !== null) counting = COUNT; else setPause(false); };
+  const pause = new PauseMenu(ui, [
+    { label: 'Continue', text: 'Back to the race after a short countdown.', run: unpause },
+    { label: 'Practice this bend', text: 'The race waits while you drive the last bend again and again.', run: go(() => drill()), when: () => racing() && race.phase === 'race' && race.entries[me!]!.out === null && race.entries[me!]!.total > 60 },
+    { label: 'Back to the race', text: 'Your race waits where you left it.', run: go(() => back()), when: () => held !== null },
+    { label: 'Restart race', text: 'A new race from the grid.', run: go(() => again()), when: () => held === null },
+    { label: 'Settings', text: 'Driving, picture and controls.', run: () => settings.toggle(true) },
+    { label: 'Leave race', text: 'To the main menu. This race does not count.', run: go(() => toMenu()) },
+  ], () => {
+    if (held) return { title: 'Practice', state: practice ? `Turn ${practice.bend + 1}, ${practice.clean} of ${practice.tries} clean` : '' };
+    if (race.phase === 'grid') return { title: 'Paused', state: 'On the grid' };
+    const lead = race.entries[race.order[0]!]!, e = me === null ? null : race.entries[me]!;
+    const lap = `Lap ${Math.min(race.laps, Math.max(1, (e ?? lead).lap))} of ${race.laps}`;
+    return { title: 'Paused', state: e === null ? `${lap}, ${lead.racer.name} leads` : e.out !== null ? 'Out of the race' : e.position === 1 ? `${lap}, you are leading` : `${lap}, you are ${ORDINAL[e.position - 1]}` };
+  });
+  pause.onBack = unpause;
+  const setPause = (on: boolean): void => {
+    if (on && (paused && counting <= 0)) return;
+    paused = on;
+    counting = 0;
+    hud.count(0);
+    pause.toggle(on);
+    input.menu = on || front !== null || done;
+    if (!on) { last = performance.now(); stats.restart(); }
+  };
+  const onOff = (title: string, text: string, get: () => boolean, set: (on: boolean) => void): Setting => ({ title, text, options: ['On', 'Off'], get: () => (get() ? 0 : 1), set: (i) => set(i === 0) });
+  const assist = (key: 'steering' | 'stability', on: boolean): void => { assists[key] = on; store.set(key, on ? 'on' : 'off'); };
+  const running = options.quality;
+  const settings: Settings = new Settings(ui, [
+    { name: 'Driving', rows: [
+      { title: 'Driving help', text: () => (profile.settings.help === 'auto' ? 'Follows how you drive and changes between races.' : 'Stays like this. Counts from the next race.'), options: ['Auto', 'Full', 'Light', 'Off'], get: () => HELPS.indexOf(profile.settings.help), set: (i) => { profile.settings.help = HELPS[i]!; saveProfile(store, profile); } },
+      onOff('Countersteer assist', 'Catches the car when the rear steps out.', () => assists.steering, (on) => assist('steering', on)),
+      onOff('Stability assist', 'Stops a slide from turning into a spin.', () => assists.stability, (on) => assist('stability', on)),
+      onOff('Ghost of the best lap', 'Your fastest lap drives ahead of you.', () => showGhost, (on) => { showGhost = on; store.set('ghost', on ? 'on' : 'off'); }),
+    ] },
+    { name: 'Picture', rows: [
+      { title: 'Picture quality', text: () => (savedQuality() === running ? 'Auto lowers the resolution when the picture gets slow.' : 'Needs a restart of the game. A running race is lost.'), options: ['Auto', 'Low', 'Medium', 'High'], get: () => QUALITIES.indexOf(savedQuality()), set: (i) => store.set('picture', QUALITIES[i]!), more: { label: 'Restart now', when: () => savedQuality() !== running, run: reload } },
+      onOff('Camera shake', 'The picture trembles at speed.', () => rig.shakes > 0, (on) => { rig.shakes = on ? 1 : 0; store.set('shake', on ? 'on' : 'off'); }),
+      onOff('Frame rate display', 'Shows how many pictures per second the game reaches.', () => stats.shown, (on) => { stats.toggle(on); store.set('fps', on ? 'on' : 'off'); }),
+    ] },
+    { name: 'Controls', build: controlsTable },
+    { name: 'Game', rows: [
+      { title: 'Rally School', text: 'Learn to drive in two minutes, as often as you like.', button: 'Start', run: go(() => learn()) },
+      { title: 'Credits', text: 'Who made the models, textures and software.', button: 'Show', run: () => settings.leaf(credits(() => settings.leaf(null))) },
+    ] },
+  ], () => (paused ? pause : menu).resume());
+  if (store.get('fps') === 'on') stats.toggle(true);
+  const sheets: Sheet[] = [settings, startScreen, menu, pause, result];
   const drivers = (by: number): void => {
     const open = race.order.filter((i) => !race.entries[i]!.gone);
     const i = open[(open.indexOf(hero.index) + by + open.length) % open.length]!;
@@ -507,35 +611,43 @@ export async function start(canvas: HTMLCanvasElement, ui: HTMLElement, options:
   /** Seconds a viewer's own choice of driver stays. */
   let picked = 0;
   const act = (a: Action): void => {
-    const open = paused ? menu.panel : done ? result.panel : choosing ? start.panel : null;
-    if (open && (a === 'up' || a === 'down')) walk(open, a === 'up' ? -1 : 1);
-    else if (a === 'confirm') { if (open && document.activeElement instanceof HTMLButtonElement) document.activeElement.click(); else if (!open && input.hints !== 'gamepad') nextLesson(); }
-    else if (a === 'pause') { if (choosing || done) return; if (school || finale) skip(); else setPause(!paused); }
+    if (curtain.closing) return;
+    const open = sheets.find((s) => s.open);
+    if (open) {
+      if (a === 'up' || a === 'down') open.move(a === 'up' ? -1 : 1);
+      else if (a === 'left' || a === 'right') open.side(a === 'left' ? -1 : 1);
+      else if (a === 'tabLeft' || a === 'tabRight') open.tab(a === 'tabLeft' ? -1 : 1);
+      else if (a === 'confirm') open.confirm();
+      else if (a === 'pause' || a === 'reset') open.onBack?.();
+      else if (a === 'stats') stats.toggle();
+      return;
+    }
+    if (a === 'confirm') { if (input.hints !== 'gamepad') nextLesson(); }
+    else if (a === 'pause') { if (school || finale) curtain.pass(skip); else setPause(!paused || counting > 0); }
     else if (a === 'stats') stats.toggle();
     else if (a === 'tuning') tune.toggle();
     else if (paused) return;
-    else if (a === 'camera') { rig.set(CAMERAS[(CAMERAS.indexOf(rig.mode) + 1) % CAMERAS.length]!); post.cut(); hud.say(CAMERA_LABEL[rig.mode]); }
+    else if (a === 'camera') { const to = CAMERAS[(CAMERAS.indexOf(rig.mode as CameraName) + 1) % CAMERAS.length]!; rig.set(to); post.cut(); hud.say(CAMERA_LABEL[to]); }
     else if (a === 'up' || a === 'down') { if (me === null) drivers(a === 'up' ? -1 : 1); }
     else if (me === null) return;
     else if (a === 'reset') { if (race.free) return; race.recover(me); snap(me); }
-    else if (a === 'ghost') ghostOn();
+    else if (a === 'ghost') { showGhost = !showGhost; store.set('ghost', showGhost ? 'on' : 'off'); hud.say(`Ghost ${showGhost ? 'on' : 'off'}`); }
     else if (a === 'auto') { if (school) nextLesson(); if (race.free || finale) return; auto = race.autopilot = !auto; if (auto) { aided = true; recorder.spoil(); } hud.say(auto ? 'Autopilot drives' : 'You drive'); }
     else if (a === 'steerHelp') flip('steering', 'Countersteer assist');
     else if (a === 'stability') flip('stability', 'Stability assist');
   };
   const input = new Input(act);
-  input.menu = choosing;
-  window.addEventListener('resize', resize);
+  input.menu = front !== null;
+  window.addEventListener('resize', () => { resize(); stale = true; });
 
   if (options.bench) { while (race.phase === 'grid') race.step(); hero = fleet.cars[race.order[4]!]!; race.sim.cars.forEach((_, i) => snap(i)); }
   progress(0.85, 'Preparing the graphics');
   await new Promise((r) => setTimeout(r, 20));
   await warmUp(current);
-  // The first visit begins with the tutorial.
-  if (!options.bench && !profile.school.seen) learn();
+  if (!options.bench) toStart();
   progress(1, 'Get ready');
   const bench = options.bench ? new Bench(ui, { quality: options.quality, resolution: `${pixels()}, window ${size().join(' × ')}, pixel ratio ${window.devicePixelRatio}`, gpu: gpuName(renderer), programs: () => renderer.info.programs?.length ?? 0, scale: () => dynamic?.scale ?? null }) : null;
-  document.addEventListener('visibilitychange', () => { if (!document.hidden || !gate.open) { gate.again(); return; } if (bench) bench.hidden(); else if (!paused) setPause(true); });
+  document.addEventListener('visibilitychange', () => { if (!document.hidden || !gate.open) { gate.again(); return; } if (bench) bench.hidden(); else if (front === null && !done && !paused) setPause(true); });
   last = performance.now();
   // The cars wait until the loading screen has gone and the picture runs smoothly.
   const gate = new StartGate(uncover);
@@ -546,12 +658,12 @@ export async function start(canvas: HTMLCanvasElement, ui: HTMLElement, options:
     told = race.over;
     review();
     if (finale) graduate(true);
-    result.open(race, me, finale ? [
-      { label: 'Start racing', run: () => begin(0) },
-      { label: 'Main menu', run: toMenu },
+    result.show(race, me, finale ? [
+      { label: 'Start racing', run: go(() => begin(0)) },
+      { label: 'Main menu', run: go(toMenu) },
     ] : [
-      { label: me === null ? 'Next race' : 'Race again', run: again },
-      { label: 'Main menu', run: toMenu },
+      { label: me === null ? 'Next race' : 'Race again', run: go(again) },
+      { label: 'Main menu', run: go(toMenu) },
     ], finale ? 'You know it all now. The real race has eight drivers and six laps.' : note);
     input.menu = true;
   };
@@ -589,7 +701,7 @@ export async function start(canvas: HTMLCanvasElement, ui: HTMLElement, options:
       const l = school.lesson, good = school.state === 'passed';
       const hint = school.ease > 0 && !good;
       board.show({
-        title: `How to drive, ${school.index + 1} of ${LESSONS.length + 1}`, text: hint ? l.hint : l.text, keys: l.keys, now: good ? [] : school.now, lift: l.lift ?? false,
+        title: `Rally School, ${school.index + 1} of ${LESSONS.length + 1}`, text: hint ? l.hint : l.text, keys: l.keys, now: good ? [] : school.now, lift: l.lift ?? false,
         progress: school.progress, message: school.message, mood: good ? 'good' : school.message ? 'bad' : '', steps: { done: school.index + (good ? 1 : 0), of: LESSONS.length + 1 }, leave: 'Skip the lessons', said: school.said, next: school.skippable,
       }, input.hints);
     } else if (practice) {
@@ -607,11 +719,16 @@ export async function start(canvas: HTMLCanvasElement, ui: HTMLElement, options:
     const ms = Math.max(0, now - last);
     last = now;
     input.poll();
+    curtain.frame(ms);
+    for (const s of sheets) if (s.open) s.keys(input.hints);
+    if (paused && counting > 0) { counting -= ms / 1000; hud.count(counting); if (counting <= 0) setPause(false); }
+    if (paused && stale) { stale = false; draw(shown, 0, 0); }
     if (paused || bench?.done) return;
+    stale = false;
     const began = performance.now();
     if (!gate.open) {
       dynamic?.frame(ms, arrived, clock.available);
-      if (gate.frame(ms)) { rig.set(options.bench ? options.camera : me === null ? 'track' : 'chase'); post.cut(); debug.started = true; if (bench) bench.waited = gate; owed = 0; } else {
+      if (gate.frame(ms)) { rig.set(options.bench ? options.camera : 'tour'); post.cut(); debug.started = true; if (bench) bench.waited = gate; owed = 0; } else {
         // Every camera has its turn, so nothing is drawn for the first time in the race.
         if (++waiting % 6 === 0) { rig.set(CAMERAS[(waiting / 6) % CAMERAS.length]!); post.cut(); }
         arrived.length = 0;
@@ -631,13 +748,14 @@ export async function start(canvas: HTMLCanvasElement, ui: HTMLElement, options:
       owed -= DT;
       for (let i = 0; i < current.length; i++) assign(previous[i]!, current[i]!);
       wind.value += DT;
+      if (frozen) { effects.breeze(frozen, DT); continue; }
       dirty();
-      const player: CarInput = me === null ? NEUTRAL : input.read();
+      const player: CarInput = front === 'start' ? chauffeur!.drive(race.sim.cars[0]!, { limit: Infinity, shift: 0, late: 0, pace: 1 }) : me === null ? NEUTRAL : input.read();
       if (auto && me !== null && (player.throttle > 0.2 || player.brake > 0.2 || player.steer !== 0)) { auto = race.autopilot = false; hud.say('You drive'); }
       if (school) school.step(player); else if (practice) practice.step(player); else race.step(player);
       race.sim.cars.forEach((c, i) => assign(current[i]!, c.state));
       effects.step(current, wheelWidth, DT, damages());
-      if (bench) continue;
+      if (bench || front) continue;
       if (school?.finished) { finalRace(); break; }
       if (school || practice) moved((school ?? practice)!.cuts); else news();
       if (me !== null) {
@@ -652,7 +770,7 @@ export async function start(canvas: HTMLCanvasElement, ui: HTMLElement, options:
         else if (done && race.over && !told) finish();
       } else {
         if ((picked -= DT) <= 0) { picked = 6; follow(battle()); }
-        if (!done && race.over && (after += DT) > 3) { if (choosing) toMenu(); else finish(); }
+        if (!done && race.over && (after += DT) > 3) finish();
       }
     }
     if (bench && bench.camera !== rig.mode) { rig.set(bench.camera); post.cut(); }
@@ -670,10 +788,11 @@ export async function start(canvas: HTMLCanvasElement, ui: HTMLElement, options:
     draw(shown, Math.min(ms / 1000, 0.05), pace * Math.min(0.5, (0.5 * 16.7) / Math.max(ms, 4)));
     clock.end(arrived);
     if (!bench) {
+      hud.root.classList.toggle('quiet', front !== null);
       const c = me === null ? null : current[me]!;
       const e = me === null ? null : race.entries[me]!;
       const joker = e && e.jokerLap === null && e.finished === null && e.lap === race.laps ? 'JOKER LAP NOW: keep left before turn 5' : '';
-      hud.update(race, me ?? hero.index, c && !done ? { speed: c.speed, gear: c.gear, rpm: c.rpm, maxRpm: race.sim.car.spec.maxRpm } : null, finale ? null : best?.time ?? null, choosing ? '' : auto && me !== null ? 'Autopilot, press P to drive' : joker, ms / 1000);
+      hud.update(race, me ?? hero.index, c && !done ? { speed: c.speed, gear: c.gear, rpm: c.rpm, maxRpm: race.sim.car.spec.maxRpm } : null, finale ? null : best?.time ?? null, front ? '' : auto && me !== null ? 'Autopilot, press P to drive' : joker, ms / 1000);
     }
     if (!bench) lesson();
     cpu = performance.now() - began;

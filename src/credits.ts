@@ -23,4 +23,5 @@ export const CREDITS: Credit[] = [
   },
   { title: 'Ground textures, tyres, barriers, stones, shrubs and grass', author: 'Poly Haven', license: 'CC0', url: 'https://polyhaven.com' },
   { title: 'Spaichingen Hill (sky)', author: 'Andreas Mischok, Poly Haven', license: 'CC0', url: 'https://polyhaven.com/a/spaichingen_hill' },
+  { title: 'Barlow and Barlow Condensed (fonts)', author: 'Jeremy Tribby, The Barlow Project Authors', license: 'OFL 1.1', url: 'https://github.com/jpt/barlow' },
 ];

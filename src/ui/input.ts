@@ -1,16 +1,18 @@
-// Keyboard and gamepad. There is no mouse control in this game.
+// Keyboard and gamepad. The mouse only works in the menus, never for driving.
 
 import { NEUTRAL, type CarInput } from '../sim/car.ts';
 import { clamp } from '../sim/math.ts';
 
-export type Action = 'camera' | 'reset' | 'pause' | 'stats' | 'tuning' | 'auto' | 'steerHelp' | 'stability' | 'confirm' | 'ghost' | 'up' | 'down';
+export type Action = 'camera' | 'reset' | 'pause' | 'stats' | 'tuning' | 'auto' | 'steerHelp' | 'stability' | 'confirm' | 'ghost' | 'up' | 'down' | 'left' | 'right' | 'tabLeft' | 'tabRight' | 'next';
 
 const KEYS: Record<string, Action> = {
   KeyC: 'camera', KeyR: 'reset', Escape: 'pause', KeyF: 'stats', KeyT: 'tuning', KeyP: 'auto', Digit1: 'steerHelp', Digit2: 'stability', Enter: 'confirm', KeyG: 'ghost',
 };
 const DRIVE = new Set(['KeyW', 'KeyA', 'KeyS', 'KeyD', 'ArrowUp', 'ArrowDown', 'ArrowLeft', 'ArrowRight', 'Space']);
 /** Standard gamepad mapping: buttons that trigger actions. */
-const PAD: [number, Action][] = [[3, 'camera'], [1, 'reset'], [9, 'pause'], [8, 'auto'], [0, 'confirm'], [12, 'up'], [13, 'down']];
+const PAD: [number, Action][] = [[3, 'camera'], [1, 'reset'], [9, 'pause'], [8, 'auto'], [0, 'confirm'], [12, 'up'], [13, 'down'], [14, 'left'], [15, 'right'], [4, 'tabLeft'], [5, 'tabRight']];
+/** The same keys while a menu is open. */
+const MENU: Record<string, Action> = { ArrowUp: 'up', KeyW: 'up', ArrowDown: 'down', KeyS: 'down', ArrowLeft: 'left', KeyA: 'left', ArrowRight: 'right', KeyD: 'right', KeyQ: 'tabLeft', KeyE: 'tabRight' };
 
 /** Names of the keys to show. */
 export type Hints = 'wasd' | 'arrows' | 'gamepad';
@@ -22,6 +24,7 @@ export class Input {
   private readonly down = new Set<string>();
   private readonly padDown = new Set<number>();
   private readonly act: (a: Action) => void;
+  private pushed = false;
   private rumbleUntil = 0;
   /** In a menu the arrow keys choose instead of driving. */
   menu = false;
@@ -32,15 +35,17 @@ export class Input {
       if (e.ctrlKey || e.metaKey || e.altKey) return;
       const typing = e.target instanceof HTMLInputElement && e.target.type !== 'range';
       if (typing) return;
+      if (this.menu && e.code in MENU && !(e.target instanceof HTMLInputElement)) {
+        e.preventDefault();
+        this.device = 'keyboard';
+        act(MENU[e.code]!);
+        return;
+      }
+      // The space bar presses a focused button.
+      if (this.menu && e.code === 'Space') return;
       if (DRIVE.has(e.code)) {
         // Arrow keys belong to a focused slider of the tuning menu.
         if (e.target instanceof HTMLInputElement && e.code.startsWith('Arrow')) return;
-        if (this.menu) {
-          if (e.code === 'Space') return;
-          e.preventDefault();
-          act(e.code === 'ArrowUp' || e.code === 'KeyW' || e.code === 'ArrowLeft' || e.code === 'KeyA' ? 'up' : 'down');
-          return;
-        }
         if (!e.repeat && e.code === 'ArrowUp') act('up');
         if (!e.repeat && e.code === 'ArrowDown') act('down');
         this.down.add(e.code);
@@ -53,7 +58,7 @@ export class Input {
       if (!a || e.repeat) return;
       this.device = 'keyboard';
       // A focused button answers to Enter by itself.
-      if (a === 'confirm' && document.activeElement instanceof HTMLElement && document.activeElement !== document.body) return;
+      if (a === 'confirm' && document.activeElement?.matches('button, a, summary')) return;
       e.preventDefault();
       act(a);
     });
@@ -69,6 +74,10 @@ export class Input {
     if (!pad) { this.padDown.clear(); return; }
     // Only a real press counts, never the stick: a worn one drifts by itself.
     if (pad.buttons.some((b) => b.pressed && b.value > 0.3)) this.device = 'gamepad';
+    // The stick moves the mark once per push.
+    const x = pad.axes[0] ?? 0, y = pad.axes[1] ?? 0, far = Math.max(Math.abs(x), Math.abs(y));
+    if (far < 0.4) this.pushed = false;
+    else if (this.menu && far > 0.7 && !this.pushed) { this.pushed = true; this.act(Math.abs(y) >= Math.abs(x) ? (y < 0 ? 'up' : 'down') : x < 0 ? 'left' : 'right'); }
     for (const [button, action] of PAD) {
       const on = pad.buttons[button]?.pressed ?? false;
       if (on && !this.padDown.has(button)) { this.padDown.add(button); this.act(action); }

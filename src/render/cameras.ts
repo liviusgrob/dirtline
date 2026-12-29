@@ -9,6 +9,8 @@ import type { CarView } from './fleet.ts';
 
 export const CAMERAS = ['chase', 'hood', 'cockpit', 'track'] as const;
 export type CameraName = (typeof CAMERAS)[number];
+/** Two more for the menus: beside a car that drives, and around one that hangs in the air. */
+export type View = CameraName | 'tour' | 'still';
 export const CAMERA_LABEL: Record<CameraName, string> = { chase: 'Chase', hood: 'Hood', cockpit: 'Onboard', track: 'Trackside' };
 
 /** `from` = where its stretch begins, `d` = metres from the middle of the road (positive = left), `wide` = metres of scene kept in the frame. */
@@ -29,6 +31,9 @@ const SPOTS: Spot[] = [
   { from: 1132, s: 66, d: 13.5, h: 2.6, wide: 12 },     // out of T7 over the line
 ];
 
+/** The picture behind the main menu: compass direction of the look in degrees, the rest in metres. */
+export const STILL = { heading: -68, dist: 7, high: 1.3, aim: 0.22, side: 1.05, fov: 35 };
+
 /** Metres from a place to the nearest fixed camera: nothing tall may grow in front of a lens. */
 export function toLens(track: Track): (x: number, z: number) => number {
   const at = SPOTS.map((p) => track.position(p.s, p.d));
@@ -36,7 +41,9 @@ export function toLens(track: Track): (x: number, z: number) => number {
 }
 
 export class CameraRig {
-  mode: CameraName = 'chase';
+  mode: View = 'chase';
+  /** 1 = the picture trembles with speed, 0 = it does not. */
+  shakes = 1;
   /** Metres the chase camera sits higher, to see the line on the road past the car. */
   lift = 0;
   /** True right after a cut. */
@@ -46,6 +53,7 @@ export class CameraRig {
   private readonly aim = new Vector3();
   private readonly heading = new Vector3(0, 0, 1);
   private readonly speedLag = new Vector3();
+  private drift = { ahead: 0, d: 0 };
   private spot = -1;
   private time = 0;
 
@@ -54,7 +62,7 @@ export class CameraRig {
     this.track = track;
   }
 
-  set(mode: CameraName): void {
+  set(mode: View): void {
     this.mode = mode;
     this.spot = -1;
     this.cut = true;
@@ -69,7 +77,9 @@ export class CameraRig {
     const car = view.root as Object3D;
     const pos = car.position;
     const speed = Math.hypot(state.velocity.x, state.velocity.z);
-    if (this.mode === 'track') this.trackside(pos, state, speed, dt);
+    if (this.mode === 'tour') this.tour(pos, state, dt);
+    else if (this.mode === 'still') this.still(pos);
+    else if (this.mode === 'track') this.trackside(pos, state, speed, dt);
     else if (this.mode === 'chase') this.chase(pos, car.quaternion, state, speed, dt);
     else this.mounted(car, view, speed);
     this.camera.updateProjectionMatrix();
@@ -109,6 +119,43 @@ export class CameraRig {
     cam.lookAt(this.aim);
     this.shake(0.0016 * smoothstep(8, 34, speed), 9);
     cam.fov = 54 + 13 * smoothstep(5, 38, speed);
+    this.cut = false;
+  }
+
+  /** Ahead of the car and slowly from one side to the other, always above the road. */
+  private tour(pos: Vector3, state: CarState, dt: number): void {
+    const cam = this.camera, { track } = this;
+    const at = track.locate(pos.x, pos.z);
+    const way = this.time * 0.11;
+    const want = this.cut ? { ahead: 5.2, d: 0 } : this.drift;
+    const ahead = 5.0 + 1.1 * Math.sin(way * 1.3), side = at.d + 2.9 + 0.9 * Math.sin(way);
+    const room = track.half(at.s) - 0.9;
+    want.ahead += (ahead - want.ahead) * (1 - Math.exp(-dt * 0.8));
+    want.d += (MathUtils.clamp(side, -room, room) - want.d) * (this.cut ? 1 : 1 - Math.exp(-dt * 0.9));
+    this.drift = want;
+    const p = track.position(at.s + want.ahead, want.d);
+    const y = track.height(p.x, p.z) + 1.05;
+    cam.position.set(p.x, this.cut ? y : cam.position.y + (y - cam.position.y) * (1 - Math.exp(-dt * 5)), p.z);
+    this.frame(pos, state.position.y + 0.25, 1.5, 46);
+  }
+
+  /** Low, against the sun, with the car on the right of the picture. */
+  private still(pos: Vector3): void {
+    const { heading, dist, high, side, fov } = STILL;
+    const a = MathUtils.degToRad(heading + 2.6 * Math.sin(this.time * 0.13)), far = dist + 0.22 * Math.sin(this.time * 0.09);
+    this.camera.position.set(pos.x - Math.sin(a) * far, pos.y + high + 0.06 * Math.sin(this.time * 0.17), pos.z - Math.cos(a) * far);
+    this.frame(pos, pos.y + STILL.aim, side, fov);
+  }
+
+  /** Looks past the car, `side` metres to its left, so that the writing has the left of the picture. */
+  private frame(pos: Vector3, y: number, side: number, fov: number): void {
+    const cam = this.camera;
+    this.aim.set(pos.x - cam.position.x, 0, pos.z - cam.position.z).normalize();
+    // Narrow windows have no room beside the car.
+    const room = side * MathUtils.clamp((cam.aspect - 0.9) / 0.88, 0, 1.15);
+    cam.up.set(0, 1, 0);
+    cam.lookAt(pos.x + this.aim.z * room, y, pos.z - this.aim.x * room);
+    cam.fov = fov;
     this.cut = false;
   }
 
@@ -157,6 +204,7 @@ export class CameraRig {
   }
 
   private shake(amount: number, rate: number): void {
+    amount *= this.shakes;
     if (amount <= 0) return;
     const t = this.time * rate;
     this.camera.rotateX(noise2(t, 1.7, 3) * amount * 1.6);

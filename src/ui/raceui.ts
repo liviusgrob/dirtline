@@ -1,10 +1,9 @@
 // What stands on the screen during a race: timing tower, laps, lights, speed,
-// the result, and the start menu over a race that is already running.
+// and the result.
 
-import { CARS, CAR_IDS, type CarId } from '../cars/index.ts';
 import type { Race } from '../sim/race.ts';
-import { HELPS, type Help } from '../profile.ts';
 import { clock, el } from './hud.ts';
+import { Sheet } from './menu.ts';
 
 const set = (e: HTMLElement, text: string): void => { if (e.textContent !== text) e.textContent = text; };
 const show = (e: HTMLElement, on: boolean): void => { if (e.hidden === on) e.hidden = !on; };
@@ -29,7 +28,9 @@ export class RaceHud {
   private readonly lights = el('div', 'lights');
   private readonly mode = el('div', 'mode');
   private readonly note = el('div', 'note');
-  private readonly colors: string[];
+  private readonly counter = el('div', 'counter');
+  /** Colour of each car. */
+  colors: string[];
   private noteTimer = 0;
   private stale = 0;
 
@@ -50,7 +51,8 @@ export class RaceHud {
     bar.append(this.revs);
     this.gauge.append(line, bar);
     for (let i = 0; i < 3; i++) this.lights.append(el('i'));
-    this.root.append(tower, this.times, this.gauge, this.lights, this.mode, this.note);
+    this.root.append(tower, this.times, this.gauge, this.lights, this.mode, this.note, this.counter);
+    show(this.counter, false);
     parent.append(this.root);
   }
 
@@ -93,6 +95,9 @@ export class RaceHud {
     this.revs.classList.toggle('red', gauge.rpm > gauge.maxRpm * 0.93);
   }
 
+  /** Seconds until the race goes on. */
+  count(left: number): void { set(this.counter, left > 0 ? String(Math.ceil(left)) : ''); show(this.counter, left > 0); }
+
   say(text: string, seconds = 1.6): void {
     set(this.note, text);
     this.note.classList.add('on');
@@ -101,56 +106,11 @@ export class RaceHud {
   }
 }
 
-/** Moves the focus through the buttons of a menu; there is no need for a mouse. */
-export function walk(panel: HTMLElement, by: number): void {
-  const all = [...panel.querySelectorAll<HTMLElement>('button, summary')].filter((b) => b.offsetParent !== null);
-  const at = all.indexOf(document.activeElement as HTMLElement);
-  all[(at + by + all.length) % all.length]?.focus();
-}
-
-export const HELP_LABEL: Record<Help, string> = { auto: 'Auto', full: 'Full', light: 'Light', off: 'Off' };
-export const nextHelp = (h: Help): Help => HELPS[(HELPS.indexOf(h) + 1) % HELPS.length]!;
-
-export interface StartChoices { race: () => void; watch: () => void; school: () => void; help: () => Help; helped: (h: Help) => void; car: CarId; chosen: (c: CarId) => void }
-
-export class StartMenu {
-  readonly panel = el('div', 'start');
-  private readonly help = el('button', 'quiet');
-  private readonly model = el('button', 'quiet');
-  private readonly first = el('button', 'main', 'Race');
-  private readonly choices: StartChoices;
-  car: CarId;
-
-  constructor(parent: HTMLElement, laps: number, choices: StartChoices) {
-    this.choices = choices;
-    this.car = choices.car;
-    this.first.onclick = choices.race;
-    const look = el('button', '', 'Watch'), learn = el('button', '', 'How to drive');
-    look.onclick = choices.watch;
-    learn.onclick = choices.school;
-    this.model.onclick = () => { this.car = CAR_IDS[(CAR_IDS.indexOf(this.car) + 1) % CAR_IDS.length]!; choices.chosen(this.car); this.label(); };
-    this.help.onclick = () => { choices.helped(nextHelp(choices.help())); this.label(); };
-    const row = el('div', 'choices');
-    row.append(this.first, look, learn, this.model, this.help);
-    this.panel.append(el('h1', '', 'DIRTLINE'), el('p', '', `Rallycross at Lindenhof, eight drivers, ${laps} laps, one joker lap`), row);
-    this.label();
-    parent.append(this.panel);
-  }
-
-  private label(): void { this.help.textContent = `Driving help: ${HELP_LABEL[this.choices.help()]}`; this.model.textContent = `Car: ${CARS[this.car].name}`; }
-
-  toggle(on: boolean): void {
-    this.panel.hidden = !on;
-    if (on) { this.label(); this.first.focus(); }
-  }
-}
-
-export class ResultPanel {
-  readonly panel = el('div', 'pause result');
-  constructor(parent: HTMLElement) { this.panel.hidden = true; parent.append(this.panel); }
+export class ResultPanel extends Sheet {
+  constructor(parent: HTMLElement) { super(parent, 'result'); }
 
   /** `note`: one line on what the next race brings. */
-  open(race: Race, me: number | null, choices: { label: string; run: () => void }[], note = ''): void {
+  show(race: Race, me: number | null, choices: { label: string; run: () => void }[], note = ''): void {
     const list = race.result().filter((e) => !e.absent);
     const lead = list[0]!;
     const table = el('table');
@@ -161,14 +121,11 @@ export class ResultPanel {
       e.out !== null ? `Out, ${e.out.toLowerCase()}` : e.finished === null ? 'Still driving' : i === 0 ? clock(e.finished) : `+${(e.finished - lead.finished!).toFixed(2)}`,
       e.best === null ? '–' : e.best.toFixed(2), e.jokerLap === null ? (e.penalty ? `none, +${e.penalty} s` : '–') : `lap ${e.jokerLap}`,
     ], e.index === me ? 'me' : ''));
-    const row = el('div');
-    for (const c of choices) { const b = el('button', '', c.label); b.onclick = c.run; row.append(b); }
+    const row = el('nav', 'list');
+    for (const [i, c] of choices.entries()) { const b = el('button', `entry${i === 0 ? ' big' : ''}`); b.dataset.row = ''; b.append(el('span', '', c.label)); b.onclick = c.run; row.append(b); }
     const place = me === null ? -1 : list.findIndex((e) => e.index === me);
     const title = me === null ? `${lead.racer.name} wins` : list[place]!.out !== null ? 'Out of the race' : place === 0 ? 'You win' : `You finish ${['', 'second', 'third', 'fourth', 'fifth', 'sixth', 'seventh', 'eighth'][place]}`;
-    this.panel.replaceChildren(el('h1', '', title), table, ...(note ? [el('p', 'next', note)] : []), row);
-    this.panel.hidden = false;
-    row.querySelector('button')?.focus();
+    this.root.replaceChildren(el('h1', '', title), table, ...(note ? [el('p', 'next', note)] : []), row, this.foot);
+    this.toggle(true);
   }
-
-  close(): void { this.panel.hidden = true; }
 }
