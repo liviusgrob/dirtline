@@ -16,6 +16,7 @@ start(document.getElementById('view') as HTMLCanvasElement, document.getElementB
   shot,
   seed: number('seed', 1),
   time: Math.max(-3, Math.min(400, number('t', 6))),
+  school: q.get('school') === '1',
   camera: CAMERAS.includes(cam as CameraName) ? (cam as CameraName) : 'chase',
   // The test runs on fixed `medium` unless told otherwise: results stay comparable.
   quality: QUALITIES.includes(wanted as Quality) ? (wanted as Quality) : shot ? 'high' : bench ? 'medium' : savedQuality(),

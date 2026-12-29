@@ -10,14 +10,52 @@ import { nearness } from './field.ts';
 import type { Lighting } from './lighting.ts';
 
 /** 0 = green, 1 = dry. Ground, grass and dust all use this. */
-export function dryness(x: number, z: number, at: TrackPoint): number {
-  const patches = 0.52 + 0.75 * fbm2(x / 27, z / 27, 3, 71);
+export function dryness(x: number, z: number, at: TrackPoint, open = false): number {
+  // Open land has no shade: late in the summer it is straw with a few green hollows.
+  const patches = (open ? 0.86 : 0.52) + 0.75 * fbm2(x / 27, z / 27, 3, 71);
   return clamp(patches + 0.45 * (1 - smoothstep(0, 14, at.edge)), 0, 1);
 }
 
 /** Ground height as drawn: physics height plus the fine relief. */
 export function visualHeight(track: Track, x: number, z: number, at: TrackPoint = track.locate(x, z)): number {
   return track.height(x, z, at) + track.detail(x, z, at);
+}
+
+/** Side of one plate of the old concrete in metres. */
+export const SLAB = 5;
+
+/** Tiling picture of broken concrete: red = cracks, green = joints sealed with tar. */
+function crackTexture(): DataTexture {
+  const n = 512, data = new Uint8Array(n * n * 4), torn = makeRng(9), tear = Array.from({ length: 128 * 128 }, () => torn() - 0.5);
+  const net = (cells: number, seed: number, half: number, share: number, k: number): void => {
+    const rnd = makeRng(seed), at = Array.from({ length: cells * cells }, () => [rnd(), rnd(), rnd()] as const);
+    const cell = (i: number, j: number): readonly [number, number, number] => at[((i + cells) % cells) + ((j + cells) % cells) * cells]!;
+    for (let y = 0; y < n; y++) for (let x = 0; x < n; x++) {
+      const w = (2 * Math.PI) / n;
+      // Bent a little: concrete does not break along a ruler.
+      const jag = tear[(x >> 2) + (y >> 2) * 128]! * (1 - (x % 4) / 4) + tear[(((x >> 2) + 1) % 128) + (y >> 2) * 128]! * ((x % 4) / 4), jog = tear[(y >> 2) + (x >> 2) * 128]! * (1 - (y % 4) / 4) + tear[(((y >> 2) + 1) % 128) + (x >> 2) * 128]! * ((y % 4) / 4);
+      const u = ((x + 4 * Math.sin(y * w * 7) + 5 * jag) / n) * cells, v = ((y + 4 * Math.sin(x * w * 6 + 1) + 5 * jog) / n) * cells;
+      const i0 = Math.floor(u), j0 = Math.floor(v);
+      let a = 9, b = 9, ka = 0, kb = 0;
+      for (let j = -1; j <= 1; j++) for (let i = -1; i <= 1; i++) {
+        const c = cell(i0 + i, j0 + j), d = Math.hypot(i0 + i + c[0] - u, j0 + j + c[1] - v);
+        if (d < a) { b = a; kb = ka; a = d; ka = c[2]; } else if (d < b) { b = d; kb = c[2]; }
+      }
+      // Only some of the borders are broken.
+      const broken = (ka + kb) * 0.5 < share || Math.abs(ka - kb) < share * 0.3 ? 1 : 0;
+      data[(y * n + x) * 4 + k] = 255 * broken * Math.max(0, 1 - (((b - a) * n) / cells) / half);
+    }
+  };
+  net(8, 71, 1.25, 0.33, 0);
+  net(4, 72, 2.6, 0.34, 1);
+  const t = new DataTexture(data, n, n, RGBAFormat);
+  t.wrapS = t.wrapT = RepeatWrapping;
+  t.magFilter = LinearFilter;
+  t.minFilter = LinearMipmapLinearFilter;
+  t.generateMipmaps = true;
+  t.anisotropy = 4;
+  t.needsUpdate = true;
+  return t;
 }
 
 /** Tiling random texture; bilinear filtering turns it into value noise. */
@@ -44,7 +82,7 @@ export class Ground {
   readonly material: MeshStandardMaterial;
 
   constructor(track: Track, lighting: Lighting, layersA: Texture, layersB: Texture, noise: Texture) {
-    this.material = groundMaterial(lighting, layersA, layersB, noise, track.closed ? track.def.startAt : -100);
+    this.material = groundMaterial(lighting, layersA, layersB, noise, track.closed && !track.def.open ? track.def.startAt : -9999, track.slabs);
     this.ribbon(track);
     this.terrain(track);
   }
@@ -171,7 +209,7 @@ export class Ground {
         // Swept driving line: the field polishes it, loose stones collect beside it.
         const line = track.sample(at.joker ? track.jokerLine.offset : track.line, at.s);
         const swept = Math.exp(-(((at.d - line) / (at.joker ? 1.4 : 2.1)) ** 2)) * (at.edge < 0 ? 1 : 0);
-        info.set([at.edge, track.rut(at.s, at.d, at.joker), dryness(x, z, at), swept], o * 4);
+        info.set([at.edge, track.rut(at.s, at.d, at.joker), dryness(x, z, at, track.def.open), swept], o * 4);
         if (along) {
           const s = along[i]! + track.ahead(along[i]!, at.s);
           road.set([track.tarmacAt(at.s, at.d), s, at.joker ? 0 : kerb(track, at.s, at.d), at.d], o * 4);
@@ -228,12 +266,13 @@ function lines(n: number, pad: number, stride: number): number[] {
   return out;
 }
 
-function groundMaterial(lighting: Lighting, a: Texture, b: Texture, noise: Texture, start: number): MeshStandardMaterial {
+function groundMaterial(lighting: Lighting, a: Texture, b: Texture, noise: Texture, start: number, slabs: Track['slabs'] = []): MeshStandardMaterial {
+  const old = slabs.length > 0 ? airfieldPaint(slabs) : null;
   const m = new MeshStandardMaterial({ roughness: 1, metalness: 0 });
   return lighting.setup(m, {
-    key: 'ground',
+    key: old ? 'ground-airfield' : 'ground',
     apply(shader) {
-      Object.assign(shader.uniforms, { tA: { value: a }, tB: { value: b }, tN: { value: noise }, uStart: { value: start } });
+      Object.assign(shader.uniforms, { tA: { value: a }, tB: { value: b }, tN: { value: noise }, uStart: { value: start }, ...(old ? { tC: { value: crackTexture() } } : {}) });
       shader.vertexShader = shader.vertexShader
         .replace('#include <common>', '#include <common>\nattribute vec4 aInfo; attribute vec4 aRoad; varying vec4 vInfo; varying vec4 vRoad; varying vec3 vWorld;')
         .replace('#include <begin_vertex>', '#include <begin_vertex>\nvInfo = aInfo; vRoad = aRoad; vWorld = position;');
@@ -268,7 +307,8 @@ function groundMaterial(lighting: Lighting, a: Texture, b: Texture, noise: Textu
             }
             return Soil(a.rgb, a.a, b.xy * 2.0 - 1.0, b.z, b.w);
           }
-          vec2 groundBump; float groundRough; float groundAo;`)
+          vec2 groundBump; float groundRough; float groundAo;
+          ${old?.head ?? ''}`)
         .replace('#include <map_fragment>', /* glsl */`
           {
             vec2 p = vWorld.xz; // KTX2 rows run down, so image up is -z
@@ -300,6 +340,7 @@ function groundMaterial(lighting: Lighting, a: Texture, b: Texture, noise: Textu
             w[4] = field * smoothstep(0.32, 0.72, dry);
             w[5] = field * (1.0 - smoothstep(0.32, 0.72, dry));
             w[6] = road * tar;
+            ${old?.weights ?? ''}
 
             float sizes[7] = float[7](2.48, 3.2, 1.7, 1.5, 2.0, 2.0, 2.2);
             Soil s[7];
@@ -327,6 +368,7 @@ function groundMaterial(lighting: Lighting, a: Texture, b: Texture, noise: Textu
             vec3 gravel = grey * vec3(1.26, 1.02, 0.76);
             float dust = clamp(road + loose + verge * 0.55, 0.0, 1.0);
             float hard = road * tar * (1.0 - loose);
+            ${old ? 'hard = max(hard, pave);' : ''}
             dust *= 1.0 - hard;
             color = mix(color, gravel * 1.02, dust * 0.72);
             color *= mix(1.0, 0.72, rut * road * (1.0 - tar));                       // damp soil in the ruts
@@ -336,6 +378,7 @@ function groundMaterial(lighting: Lighting, a: Texture, b: Texture, noise: Textu
               vec3 old = grey * vec3(1.03, 1.0, 0.95) * 1.15;
               old = mix(old, vec3(0.30, 0.245, 0.18), (1.0 - swept) * (0.18 + 0.5 * smoothstep(0.45, 0.75, slow) + 0.35 * smoothstep(-2.0, -0.4, vInfo.x)) * 0.8);
               old *= 1.0 - 0.38 * swept;
+              ${old?.concrete ?? ''}
               // Paint: kerbs in the bends, a white line elsewhere, the start line and the grid.
               float worn = smoothstep(0.25, 0.6, n3.b * 0.6 + n1.r * 0.5);
               float px = max(length(vec2(dFdx(vInfo.x), dFdy(vInfo.x))), 0.004);
@@ -359,13 +402,15 @@ function groundMaterial(lighting: Lighting, a: Texture, b: Texture, noise: Textu
                   line = max(line, inRow * smoothstep(0.06 + px, 0.06, abs(to - 1.2)) * step(-1.1, nose) * step(nose, 0.075));
                 }
               }
-              old = mix(old, vec3(0.62, 0.59, 0.53), line * (0.5 + 0.4 * worn));
+              ${old?.lines ?? ''}
+              old = mix(old, vec3(0.62, 0.59, 0.53), line * (0.5 + 0.4 * worn)${old ? ' * 0.8' : ''});
               color = mix(color, old, hard);
             }
             color *= 0.80 + 0.42 * mix(n2.a, slow, 0.4);               // slow tone changes
             color = mix(color, color * vec3(1.12, 1.0, 0.80), field * dry * 0.6);
+            ${old ? 'color = mix(color, mix(vec3(0.115, 0.13, 0.042), vec3(0.265, 0.205, 0.088), smoothstep(0.25, 0.85, dry)) * (0.5 + 2.6 * grey), field * 0.85);' : ''}
             // Dust thrown out by the cars whitens the first metres of grass.
-            color = mix(color, vec3(0.36, 0.29, 0.21), 0.38 * field * (1.0 - smoothstep(2.0, 9.0, edge)));
+            color = mix(color, vec3(0.36, 0.29, 0.21), ${old ? '0.16' : '0.38'} * field * (1.0 - smoothstep(2.0, 9.0, edge)));
 
             diffuseColor.rgb *= color;
             float far = 1.0 - smoothstep(25.0, 110.0, dist);
@@ -390,3 +435,83 @@ function groundMaterial(lighting: Lighting, a: Texture, b: Texture, noise: Textu
   });
 }
 
+
+/** Runway and apron: plates with grass in the joints, cracks, tar, rubber and the faded signs of the runway. */
+function airfieldPaint(slabs: Track['slabs']): { head: string; weights: string; concrete: string; lines: string } {
+  const f = (v: number): string => v.toFixed(4);
+  return {
+    head: /* glsl */`
+      uniform sampler2D tC;
+      /** Metres outside the nearest concrete area (negative inside); \`uv\` = along and across it. */
+      float slabAt(vec2 p, out vec2 uv, out float runway) {
+        float least = 1e4; uv = vec2(0.0); runway = 0.0;
+        ${slabs.map((b, i) => `{ vec2 q = p - vec2(${f(b.x)}, ${f(b.z)}); vec2 k = vec2(q.x * ${f(b.sin)} + q.y * ${f(b.cos)}, q.x * ${f(b.cos)} - q.y * ${f(b.sin)});
+          vec2 a = abs(k) - vec2(${f(b.length)}, ${f(b.width)}); float o = max(a.x, a.y); if (o < least${i > 0 ? ' && least > 0.0' : ''}) { least = o; uv = k; runway = ${i === 0 ? '1.0' : '0.0'}; } }`).join('\n        ')}
+        return least;
+      }
+      float bar(float x, float from, float to, float px) { return smoothstep(from - px, from + px, x) * (1.0 - smoothstep(to - px, to + px, x)); }
+      /** Figures of the runway from bars, 3 m wide and 9 m high, the foot at y = 0. */
+      float figure(vec2 q, int n, float px) {
+        float up = bar(q.y, 8.0, 9.0, px) * bar(q.x, 0.0, 3.0, px), mid = bar(q.y, 4.0, 5.0, px) * bar(q.x, 0.0, 3.0, px), low = bar(q.y, 0.0, 1.0, px) * bar(q.x, 0.0, 3.0, px);
+        float lu = bar(q.x, 0.0, 0.8, px) * bar(q.y, 4.0, 9.0, px), ll = bar(q.x, 0.0, 0.8, px) * bar(q.y, 0.0, 5.0, px), ru = bar(q.x, 2.2, 3.0, px) * bar(q.y, 4.0, 9.0, px), rl = bar(q.x, 2.2, 3.0, px) * bar(q.y, 0.0, 5.0, px);
+        if (n == 0) return max(max(up, low), max(max(lu, ll), max(ru, rl)));
+        if (n == 4) return max(max(mid, lu), max(ru, rl));
+        return max(max(up, mid), max(low, max(ru, ll)));
+      }`,
+    weights: /* glsl */`
+      vec2 uv; float runway;
+      float beyond = slabAt(p, uv, runway);
+      // The meadow eats into the rim of the concrete.
+      float pave = 1.0 - smoothstep(-0.25, 0.25, beyond + (n1.g - 0.5) * 1.7 + (n3.g - 0.5) * 0.8 + 0.35);
+      if (beyond > 0.3) { uv = vRoad.yw; runway = 0.0; }
+      for (int i = 0; i < 6; i++) w[i] *= 1.0 - pave;
+      w[6] = max(w[6], pave);
+      field *= 1.0 - pave; verge *= 1.0 - pave; loose *= 1.0 - pave;`,
+    concrete: /* glsl */`
+      vec2 fw = vec2(length(vec2(dFdx(uv.x), dFdy(uv.x))), length(vec2(dFdx(uv.y), dFdy(uv.y)))) + 1e-3;
+      float beside = smoothstep(-3.0, 0.8, vInfo.x);
+      // Every plate has aged in its own way.
+      vec2 plate = floor(uv / ${f(SLAB)} + 0.5);
+      float own = fract(sin(dot(plate, vec2(12.9898, 78.233))) * 43758.5453);
+      old = vec3(0.215, 0.198, 0.168) * (0.70 + 2.4 * grey) * (1.0 + 0.26 * (own - 0.5));
+      old *= 0.84 + 0.32 * slow;
+      old = mix(old, vec3(0.34, 0.285, 0.205), 0.34 * smoothstep(0.42, 0.75, n2.b * 0.6 + n1.b * 0.4));
+      old *= 1.0 - 0.30 * swept - 0.22 * smoothstep(0.60, 0.80, n2.a * 0.5 + n1.a * 0.5) * (1.0 - beside);
+      vec4 broke = texture2D(tC, uv / 13.0), broke2 = texture2D(tC, (TURN * uv).yx / 21.0);
+      float crack = max(broke.r, broke2.r * 0.8);
+      old = mix(old, vec3(0.045, 0.042, 0.038), 0.75 * smoothstep(0.25, 0.6, max(broke.g, broke2.g)) * step(0.45, own));
+      old *= 1.0 - 0.72 * smoothstep(0.08, 0.7, crack);
+      vec2 joint = (0.5 - abs(fract(uv / ${f(SLAB)} + 0.5) - 0.5)) * ${f(SLAB)};
+      float weed = smoothstep(0.40, 0.66, n2.g * 0.45 + n1.r * 0.35 + n3.r * 0.2 + 0.20 * beside);
+      vec2 half2 = vec2(0.02 + 0.085 * weed * smoothstep(0.2, 0.8, n3.b));
+      vec2 inJoint = (1.0 - smoothstep(half2, half2 + fw, joint)) * min(vec2(1.0), 2.4 * half2 / fw);
+      float seam = max(inJoint.x, inJoint.y);
+      vec3 green = mix(vec3(0.105, 0.115, 0.035), vec3(0.24, 0.20, 0.09), n3.a) * (0.7 + 0.5 * n1.a);
+      old = mix(old, mix(vec3(0.05, 0.046, 0.04), green, weed), seam * 0.9);
+      old = mix(old, green, 0.75 * weed * beside * smoothstep(0.05, 0.4, crack));`,
+    lines: /* glsl */`
+      {
+        float gone = 1.0 - smoothstep(0.34, 0.62, n1.b * 0.45 + n3.g * 0.35 + n2.r * 0.25) * 0.72 - 0.35 * smoothstep(0.1, 0.6, crack);
+        float q = max(fw.x, 0.004), r = max(fw.y, 0.004), u = uv.x, a = abs(uv.x), side = abs(uv.y);
+        float white = 0.0, yellow = 0.0;
+        if (runway > 0.5) {
+          line *= step(136.0, a);
+          float open = 1.0 - smoothstep(134.0, 134.5, a);
+          white = max(white, open * bar(side, 9.05, 9.5, r));
+          // Middle line, threshold and the direction in tens of degrees, seen by whoever comes.
+          white = max(white, bar(mod(u + 100.0, 20.0), 0.0, 12.0, q) * (1.0 - smoothstep(0.22 - r, 0.22 + r, side)) * step(a, 92.0));
+          white = max(white, bar(a, 112.0, 127.0, q) * bar(mod(side - 0.7, 1.7), 0.0, 0.95, r) * step(0.7, side) * step(side, 8.6));
+          vec2 k = u < 0.0 ? vec2(-uv.y, u + 110.0) : vec2(uv.y, 110.0 - u);
+          float z = max(q, r);
+          white = max(white, max(figure(k - vec2(-3.5, 0.0), u < 0.0 ? 0 : 2, z), figure(k - vec2(0.5, 0.0), u < 0.0 ? 4 : 2, z)));
+          // Beyond its ends nobody lands: arrows across the whole width.
+          yellow = bar(mod(a + side, 13.0), 0.0, 1.0, z) * smoothstep(141.0, 141.6, a + side) * step(0.2, vInfo.x) * step(side, 14.0);
+        } else if (beyond > 0.3) {
+          line *= 0.9;
+          yellow = 1.0 - smoothstep(0.09 - r, 0.09 + r, side);
+        }
+        old = mix(old, vec3(0.66, 0.63, 0.56), white * gone * 0.86);
+        old = mix(old, vec3(0.60, 0.40, 0.06), yellow * gone * 0.7);
+      }`,
+  };
+}

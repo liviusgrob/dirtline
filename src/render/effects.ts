@@ -32,7 +32,7 @@ interface Trail { carry: number[]; stones: number[]; head: number[]; last: ({ x:
 export class Effects {
   readonly group = new Group();
   private readonly rnd: Rng;
-  private readonly track: Track;
+  track: Track;
   /** Open for `npm run check:dust`. */
   readonly puffs: Puff[] = [];
   private readonly maxPuffs: number;

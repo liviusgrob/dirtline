@@ -27,6 +27,8 @@ export class Lighting {
   readonly csm: CSM;
   readonly sunColor: Color;
   readonly sky: Mesh;
+  /** 1 = nothing but sky down to the horizon: the hills of the photograph give way to clouds. */
+  readonly open = { value: 0 };
   private lastFov = 0;
   private lastAspect = 0;
 
@@ -65,17 +67,36 @@ export class Lighting {
     skyImage.colorSpace = 'srgb-linear';
     this.sky = new Mesh(new SphereGeometry(900, 48, 24), new ShaderMaterial({
       side: BackSide, depthWrite: false, fog: false,
-      uniforms: { tSky: { value: skyImage } },
+      uniforms: { tSky: { value: skyImage }, uOpen: this.open },
       vertexShader: 'varying vec3 vDir; void main(){ vDir = position; gl_Position = projectionMatrix * modelViewMatrix * vec4(position,1.0); gl_Position.z = gl_Position.w * 0.99999; }',
       fragmentShader: /* glsl */`
-        uniform sampler2D tSky; varying vec3 vDir;
+        uniform sampler2D tSky; uniform float uOpen; varying vec3 vDir;
         ${HAZE}
+        // u in the photograph, up = degrees above the horizon.
+        vec3 photo(float u, float up) { return pow(textureLod(tSky, vec2(u, 1.0 - min((90.0 - up) / 180.0 / ${f(info.rowsFromZenith)}, 0.999)), 0.0).rgb, vec3(2.2)); }
+        /** The clouds of the photograph alone, moved somewhere else: what they are brighter or darker than the clear sky beside them. */
+        vec3 clouds(float at, float up) {
+          float k = fract(at), u = 0.335 + 0.165 * k;
+          vec3 clear = mix(photo(0.322, up), photo(0.512, up), k);
+          float thick = max(dot(photo(u, up) - 0.96 * clear, vec3(0.3, 0.5, 0.2)), 0.0);
+          return thick * vec3(1.12, 1.0, 0.92) * smoothstep(0.0, 0.10, k) * (1.0 - smoothstep(0.86, 1.0, k)) * smoothstep(3.6, 5.0, up) * (1.0 - smoothstep(19.0, 22.0, up));
+        }
         void main(){
           vec3 d = normalize(vDir);
           float u = atan(d.z, d.x) / 6.28318530718 + 0.5 - ${f(shift)};
           float v = acos(clamp(d.y, -1.0, 1.0)) / 3.14159265359 / ${f(info.rowsFromZenith)};
           // Explicit gradients: atan jumps at the seam.
           vec3 c = pow(texture2D(tSky, vec2(u, 1.0 - min(v, 0.999))).rgb, vec3(2.2)) * ${f(info.range)};
+          if (uOpen > 0.5) {
+            float w = fract(u), up = degrees(asin(clamp(d.y, 0.0, 1.0)));
+            // Land in the photograph reaches up to here.
+            float hills = max(1.0 - smoothstep(0.30, 0.335, w), smoothstep(0.69, 0.76, w));
+            float land = mix(3.2, 15.5, hills);
+            vec3 sky = photo(w, up < 2.0 * land ? land + up * up / (4.0 * land) : up);
+            float round = w > 0.5 ? w - 1.0 : w; // the photograph ends in the middle of the hills
+            sky += hills * (1.25 * clouds(round * 2.6 + 0.18, up * 0.92 + 1.2) + 1.0 * clouds(0.4 - round * 4.7, up * 1.75 + 1.0) * (1.0 - smoothstep(8.0, 10.5, up)));
+            c = max(sky, vec3(0.0)) * ${f(info.range)};
+          }
           float s = dot(d, ${vec(this.sun)});
           c += ${vec(this.sunColor)} * 22.0 * smoothstep(0.99986, 0.99993, s);
           float low = exp(-max(d.y, 0.0) * 15.0);
@@ -208,6 +229,12 @@ function addHaze(shader: WebGLProgramParametersWithUniforms): void {
     .replace('#include <project_vertex>', '#include <project_vertex>\nvHaze = transpose(mat3(viewMatrix)) * mvPosition.xyz;');
   shader.fragmentShader = shader.fragmentShader
     .replace('#include <common>', `#include <common>\nvarying vec3 vHaze;\n${HAZE}`)
+    .replace('#include <aomap_fragment>', /* glsl */`
+    { // No shade out of doors is black. Only where the sun does not reach, so the picture keeps its contrast.
+      vec3 fa = max(diffuseColor.rgb, vec3(0.02));
+      float lit = dot(reflectedLight.directDiffuse / fa, vec3(0.33));
+      reflectedLight.indirectDiffuse += fa * ${vec(LOOK.shadeFill)} * (1.0 - smoothstep(0.05, 0.9, lit)); }
+    #include <aomap_fragment>`)
     .replace('#include <opaque_fragment>', /* glsl */`#include <opaque_fragment>
     { float hd = length(vHaze); 
       /* The mirrored sun overflows half floats, and one broken pixel would spread through the bloom. */

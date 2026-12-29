@@ -13,6 +13,7 @@ const port = Number(opt('port', 4179));
 const jobs = Number(opt('jobs', 1));
 const seed = opt('seed', 1);
 const place = opt('place', 2);
+const school = opt('school', '') === '1' ? '&school=1' : '';
 const list = args.length ? args : ['chase:7', 'hood:20', 'cockpit:33', 'track:3', 'track:16', 'track:24', 'track:30'];
 fs.mkdirSync(out, { recursive: true });
 
@@ -29,7 +30,7 @@ try {
       page.on('console', (m) => { if (m.type() === 'error' || m.type() === 'warning') log.push(m.text().slice(0, 1500)); });
       page.on('pageerror', (e) => log.push(String(e)));
       const began = Date.now();
-      await page.goto(`http://localhost:${port}/?shot=1&seed=${seed}&t=${t}&cam=${cam}&q=${quality}&place=${place}${orbit ? `&orbit=${orbit}` : ''}`);
+      await page.goto(`http://localhost:${port}/?shot=1&seed=${seed}&t=${t}&cam=${cam}&q=${quality}&place=${place}${school}${orbit ? `&orbit=${orbit}` : ''}`);
       await page.waitForFunction(() => document.title === 'shot ready' || document.title === 'failed', null, { timeout: 280000, polling: 500 }).catch(() => log.push('timeout'));
       if ((await page.title()) !== 'shot ready') failed++;
       const file = `${out}/${cam}-${t}${orbit ? `-${orbit}` : ''}.png`;

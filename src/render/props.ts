@@ -190,10 +190,10 @@ export class Props {
   }
 
   private gantries(track: Track, lighting: Lighting, items: Item[]): void {
-    const half = gantryHalf(track);
     const steel = lighting.setup(new MeshStandardMaterial({ color: 0x8d9194, roughness: 0.45, metalness: 0.75 }));
     for (const it of items) {
       if (it.type !== 'gantry') continue;
+      const half = gantryHalf(track, track.locate(it.x, it.z).s);
       const parts: BufferGeometry[] = [];
       const tube = (a: Vector3, b: Vector3, r: number): void => {
         const l = a.distanceTo(b);
@@ -216,7 +216,7 @@ export class Props {
       truss(new Vector3(-half, top, 0), new Vector3(half, top, 0), UP, Z);
       const frame = new Mesh(mergeGeometries(parts.map((p) => p.toNonIndexed()))!, steel);
       const cloth = (): BufferGeometry => new PlaneGeometry(half * 2 - 0.6, 1.25);
-      const banner = new Mesh(mergeGeometries([cloth().rotateY(Math.PI).translate(0, top - 0.05, -0.25), cloth().translate(0, top - 0.05, 0.25)])!, lighting.setup(new MeshStandardMaterial({ map: gantryTexture(it.n === 0 ? 'START' : track.closed ? 'WALDTAL' : 'FINISH'), roughness: 0.7 })));
+      const banner = new Mesh(mergeGeometries([cloth().rotateY(Math.PI).translate(0, top - 0.05, -0.25), cloth().translate(0, top - 0.05, 0.25)])!, lighting.setup(new MeshStandardMaterial({ map: gantryTexture(it.n === 2 ? 'SCHOOL' : it.n === 0 ? 'START' : track.closed ? 'WALDTAL' : 'FINISH'), roughness: 0.7 })));
       for (const o of [frame, banner]) {
         o.position.set(it.x, it.y, it.z);
         o.rotation.y = it.yaw;
@@ -229,6 +229,7 @@ export class Props {
   private tape(lighting: Lighting, items: Item[]): void {
     const wood = lighting.setup(new MeshStandardMaterial({ color: 0x7a644a, roughness: 0.95 }), dusty(false));
     const posts = items.filter((i) => i.type === 'post');
+    if (posts.length === 0) return;
     this.solid(new Mesh(mergeGeometries(posts.map((p) => low(new CylinderGeometry(0.035, 0.045, 1.3, 7).translate(0, 0.5, 0)).translate(p.x, p.y, p.z)))!, wood));
     const strips: BufferGeometry[] = [];
     for (let i = 1; i < posts.length; i++) {
@@ -271,13 +272,13 @@ export class Props {
     const mat = lighting.setup(new MeshStandardMaterial({ map: old.map, normalMap: old.normalMap, roughness: 0.95, color: 0xe8dcc8 }));
     const rnd = makeRng(55);
     const things: Thing[] = [];
-    for (let i = 0; i < (130 * track.length) / 330; i++) {
+    for (let i = 0; i < ((track.def.open ? 24 : 130) * track.length) / 330; i++) {
       const s = rnd() * track.length;
       const side = rnd() < 0.5 ? -1 : 1;
       const out = lerp(8, 44, rnd());
       const p = track.position(s, side * (track.sample(track.width, s) + out));
       const at = track.locate(p.x, p.z);
-      if (at.edge < 8) continue;
+      if (at.edge < 8 || track.paved(p.x, p.z) > 0) continue;
       const k = lerp(0.18, 1.15, rnd() ** 2.4);
       const which = Math.floor(rnd() * src.length);
       const m = new Matrix4().compose(new Vector3(p.x, track.height(p.x, p.z) + shapes[which]![0]!.boundingBox!.max.y * k * 0.45, p.z), yawOf(rnd() * 6.28), new Vector3(k, k * (0.7 + 0.4 * rnd()), k));
@@ -306,6 +307,7 @@ export class Props {
       const at = track.locate(p.x, p.z);
       // Tarmac is swept: only a few stones, and those along its edge.
       if (at.edge < -0.7 && !at.joker && track.sample(track.tarmac, s) > 0.5) continue;
+      if (track.paved(p.x, p.z) > 0 && rnd() < 0.96) continue;
       const size = rim ? lerp(0.018, 0.13, rnd() ** 4.2) : lerp(0.012, 0.04, rnd() ** 2.5);
       const which = Math.floor(rnd() * src.length);
       const tilt = new Quaternion().setFromEuler(new Euler((rnd() - 0.5) * 0.9, rnd() * 6.28, (rnd() - 0.5) * 0.9));

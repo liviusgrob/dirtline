@@ -4,7 +4,6 @@ import { SMAAPreset } from 'postprocessing';
 import { Matrix4, PCFShadowMap, PerspectiveCamera, Quaternion, Scene, Vector3, WebGLRenderer, type Object3D } from 'three';
 import { NEUTRAL, type CarInput, type CarState, type Damage } from './sim/car.ts';
 import { ghostAt, Recorder, type GhostLap } from './sim/ghost.ts';
-import { circuitItems, obstaclesFrom } from './sim/layout.ts';
 import { LESSONS, School } from './sim/lessons.ts';
 import { Driver } from './sim/driver.ts';
 import { lerp } from './sim/math.ts';
@@ -14,25 +13,24 @@ import { Race, type RaceOptions } from './sim/race.ts';
 import { CARS, isCar, type CarId } from './cars/index.ts';
 import { DT, initPhysics } from './sim/sim.ts';
 import { helpFor, outcomeOf, rate, strengthFor } from './sim/skill.ts';
-import { RALLYCROSS, Track } from './sim/track.ts';
+import { RALLYCROSS } from './sim/track.ts';
+import { TRAINING } from './sim/training.ts';
 import { applyTuning, defaultTuning } from './sim/tuning.ts';
 import { HELPS, helpOf, loadProfile, saveProfile } from './profile.ts';
 import { AIDS, type AidLevel } from './sim/aids.ts';
 import { loadAssets } from './render/assets.ts';
 import { CAMERAS, CAMERA_LABEL, CameraRig, STILL, type CameraName, type View } from './render/cameras.ts';
 import { Effects } from './render/effects.ts';
-import { Fields } from './render/field.ts';
 import { Fleet } from './render/fleet.ts';
 import { StartGate } from './render/gate.ts';
-import { Ground, noiseTexture } from './render/ground.ts';
+import { noiseTexture } from './render/ground.ts';
 import { Gates } from './render/gates.ts';
-import { Guide } from './render/guide.ts';
 import { Lighting } from './render/lighting.ts';
 import { sunDirection } from './render/look.ts';
-import { Plants, treeSpots, wind } from './render/plants.ts';
+import { wind } from './render/plants.ts';
 import { Post } from './render/post.ts';
-import { Props } from './render/props.ts';
 import { AutoResolution, GpuClock } from './render/resolution.ts';
+import { Stage } from './render/stage.ts';
 import { Bench } from './ui/bench.ts';
 import { Input, type Action } from './ui/input.ts';
 import { Stats, TuningMenu } from './ui/hud.ts';
@@ -66,6 +64,8 @@ export interface Options {
   shot: boolean;
   seed: number;
   time: number;
+  /** Photo mode on the ground of the Rally School. */
+  school: boolean;
   camera: CameraName;
   quality: Quality;
   auto: boolean;
@@ -150,10 +150,19 @@ export async function start(canvas: HTMLCanvasElement, ui: HTMLElement, options:
   progress(0.75, 'Building the stage');
   await new Promise((r) => setTimeout(r, 20));
 
-  const track = new Track(RALLYCROSS);
-  const items = circuitItems(track);
-  const trees = treeSpots(track, 1, sunDirection(assets.skyInfo));
-  const obstacles = obstaclesFrom(items, trees, track);
+  const scene = new Scene();
+  const camera = new PerspectiveCamera(60, size()[0] / size()[1], 0.12, 1000);
+  const lighting = new Lighting(renderer, scene, camera, assets.skyInfo, assets.skyImage, assets.skyEnv, level.shadow, level.cascades);
+  const noise = noiseTexture();
+  const build = (def: typeof RALLYCROSS): Stage => { const s = new Stage(def, lighting, sunDirection(assets.skyInfo), noise, assets, level); scene.add(s.group); return s; };
+  /** Lindenhof, where everybody races, and the ground of the Rally School. The performance test needs only the first. */
+  const home = build(RALLYCROSS);
+  progress(0.8, 'Building the stage');
+  await new Promise((r) => setTimeout(r, 20));
+  const ground = options.bench || (options.shot && !options.school) ? null : build(TRAINING);
+  /** The one in the picture. */
+  let stage = ground && options.shot ? ground : home;
+  const { track, obstacles } = options.shot ? stage : home;
   const tuning = defaultTuning();
   const assists = { steering: store.get('steering') !== 'off', stability: store.get('stability') !== 'off', calm: 0 };
   const profile = loadProfile(store);
@@ -166,15 +175,6 @@ export async function start(canvas: HTMLCanvasElement, ui: HTMLElement, options:
   let race = makeRace();
   const count = RACERS.length;
 
-  const scene = new Scene();
-  const camera = new PerspectiveCamera(60, size()[0] / size()[1], 0.12, 1000);
-  const lighting = new Lighting(renderer, scene, camera, assets.skyInfo, assets.skyImage, assets.skyEnv, level.shadow, level.cascades);
-  const noise = noiseTexture();
-  const ground = new Ground(track, lighting, assets.groundA, assets.groundB, noise);
-  scene.add(ground.group);
-  const fields = new Fields(level.detail);
-  scene.add(new Plants(track, lighting, fields, trees, assets, assets, { grass: level.grass, bushes: level.bushes }).group);
-  scene.add(new Props(track, lighting, fields, items, assets, level.stones).group);
   const fleet = new Fleet(assets.cars, race.sim.cars.map((c) => c.spec), lighting, noise, renderer);
   scene.add(fleet.group);
   const wheelWidth = race.sim.car.spec.wheelWidth;
@@ -182,11 +182,17 @@ export async function start(canvas: HTMLCanvasElement, ui: HTMLElement, options:
   let hero = fleet.cars[0]!;
   const effects = new Effects(track, lighting, noise, assets.stones, options.seed, level.dust, count);
   scene.add(effects.group);
-  const guide = new Guide(track);
-  scene.add(guide.group);
-  const gates = new Gates(track, lighting, assets.tyre);
+  const gates = new Gates((ground ?? home).track, lighting, assets.tyre);
   scene.add(gates.group);
   const rig = new CameraRig(camera, track);
+  /** Puts one of the two places into the picture. */
+  const enter = (next: Stage): void => {
+    stage = next;
+    for (const s of [home, ground]) if (s) s.group.visible = s === next;
+    rig.track = effects.track = next.track;
+    lighting.open.value = next.track.def.open ? 1 : 0;
+  };
+  enter(stage);
   rig.shakes = !options.shot && store.get('shake') === 'off' ? 0 : 1;
   rig.set(options.camera);
   const post = new Post(renderer, scene, camera, ...size(), { ao: level.ao, aoHalf: level.aoHalf, aoSamples: level.aoSamples, motionBlur: level.blur, bloom: level.bloom, smaa: level.smaa });
@@ -200,7 +206,7 @@ export async function start(canvas: HTMLCanvasElement, ui: HTMLElement, options:
 
   const focus = new Vector3();
   const near = (states: CarState[]): CarState[] => states.filter((_, i) => !race.entries[i]!.gone);
-  const place = (states: CarState[]): void => states.forEach((s, i) => { const v = fleet.cars[i]!; v.gone = race.entries[i]!.gone; if (!v.gone) v.update(s, race.sim.cars[i]!.hardPointY, track, race.sim.cars[i]!.damage); });
+  const place = (states: CarState[]): void => states.forEach((s, i) => { const v = fleet.cars[i]!; v.gone = race.entries[i]!.gone; if (!v.gone) v.update(s, race.sim.cars[i]!.hardPointY, stage.track, race.sim.cars[i]!.damage); });
   let ghost: Matrix4 | null = null;
   /** Chase camera with driving help: high enough to see the line past the roof. */
   const LIFT = 0.75;
@@ -210,7 +216,7 @@ export async function start(canvas: HTMLCanvasElement, ui: HTMLElement, options:
     const e = player === null ? null : race.entries[player]!;
     rig.lift = aids && aids.level > 0 ? LIFT : 0;
     const on = aids && e && hero.index === player && ['chase', 'hood', 'cockpit'].includes(rig.mode) && !race.autopilot && e.finished === null && e.out === null;
-    guide.update(on ? { line: aids.spec.line, speed: states[player!]!.speed, s: track.locate(states[player!]!.position.x, states[player!]!.position.z).s, joker: aids.driver.joker, lift: school?.lesson.lift, inside: rig.inside } : null);
+    stage.guide.update(on ? { line: aids.spec.line, speed: states[player!]!.speed, s: stage.track.locate(states[player!]!.position.x, states[player!]!.position.z).s, joker: aids.driver.joker, lift: school?.lesson.lift, inside: rig.inside } : null);
   };
   const draw = (states: CarState[], dt: number, shutter: number): void => {
     place(states);
@@ -226,9 +232,9 @@ export async function start(canvas: HTMLCanvasElement, ui: HTMLElement, options:
       post.cut();
     }
     lighting.update(camera);
-    fields.update(camera, lighting.shadows);
-    fleet.update(camera, fields.frustum, lighting.shadows, hero, rig.inside && !options.orbit, dt, ghost);
-    ground.update(camera, level.detail);
+    stage.fields.update(camera, lighting.shadows);
+    fleet.update(camera, stage.fields.frustum, lighting.shadows, hero, rig.inside && !options.orbit, dt, ghost);
+    stage.ground.update(camera, level.detail);
     showLine(states);
     effects.render(camera, near(states));
     renderer.info.reset();
@@ -242,7 +248,7 @@ export async function start(canvas: HTMLCanvasElement, ui: HTMLElement, options:
   const debug = {
     /** True once the cars are free to move. */
     started: false,
-    get race() { return race; }, get school() { return school; }, get practice() { return practice; }, profile, still: STILL, get sim() { return race.sim; }, get hero() { return hero; }, camera, rig, scene, effects, renderer, fleet, post,
+    get race() { return race; }, get stage() { return stage; }, get school() { return school; }, get practice() { return practice; }, profile, still: STILL, get sim() { return race.sim; }, get hero() { return hero; }, camera, rig, scene, effects, renderer, fleet, post,
     draw: () => draw(race.sim.cars.map((c) => c.state), 0, 0.5),
     /** Photo mode: lets time pass without drawing. */
     run: (_seconds: number): void => {},
@@ -285,11 +291,9 @@ export async function start(canvas: HTMLCanvasElement, ui: HTMLElement, options:
     rig.update(states[hero.index]!, hero, DT);
     lighting.update(camera);
     const hidden: Object3D[] = [];
-    fields.warm();
+    for (const s of [home, ground]) if (s) { s.group.visible = true; s.fields.warm(); s.guide.lay(new Driver(s.track, tuning, AIDS[4].pace)); s.guide.warm(); }
     fleet.warm(hero);
     effects.warm();
-    guide.lay(new Driver(track, tuning, AIDS[4].pace));
-    guide.warm();
     gates.warm();
     scene.traverse((o) => { if (o.frustumCulled) { o.frustumCulled = false; hidden.push(o); } });
     renderer.setRenderTarget(post.composer.inputBuffer);
@@ -300,6 +304,9 @@ export async function start(canvas: HTMLCanvasElement, ui: HTMLElement, options:
     post.render(fleet.cars, 0.5);
     for (const o of hidden) o.frustumCulled = true;
     gates.set([], []);
+    // One look at the school as well, so that its first picture is not the first one.
+    if (ground) { enter(ground); draw(states, DT, 0.5); }
+    enter(home);
     const wanted = rig.mode;
     for (const mode of CAMERAS) {
       rig.set(mode);
@@ -378,7 +385,8 @@ export async function start(canvas: HTMLCanvasElement, ui: HTMLElement, options:
     race.sim.cars.forEach((c, i) => fleet.change(i, c.spec, wears(i, paint)));
     hud.colors = race.sim.cars.map((c, i) => c.spec.liveries[wears(i, paint) % c.spec.liveries.length]!).map((l) => (l.base === '#26282b' ? l.second : l.base));
     if (!keep) old.sim.world.free();
-    if (race.aids && race.aids.spec.line !== 'none' && laid !== race.aids.driver.commitment) { laid = race.aids.driver.commitment; guide.lay(race.aids.driver); }
+    enter(ground && next.track === ground.track ? ground : home);
+    if (race.aids && race.aids.spec.line !== 'none' && stage.laid !== race.aids.driver.commitment) { stage.laid = race.aids.driver.commitment; stage.guide.lay(race.aids.driver); }
     ghost = null;
     effects.clear();
     hero = fleet.cars[player ?? race.order[0]!]!;
@@ -387,9 +395,7 @@ export async function start(canvas: HTMLCanvasElement, ui: HTMLElement, options:
     post.cut();
   };
   const isDriving = (v: View): boolean => v === 'chase' || v === 'hood' || v === 'cockpit';
-  /** Pace of the driver the line on the road was made for; other tuning makes another line. */
-  let laid = 0;
-  const fresh = (): void => { laid = 0; done = told = aided = rated = false; after = 0; seen = 0; note = ''; recorder.begin(false); for (const c of fleet.cars) c.dirt = 0.3; };
+  const fresh = (): void => { stage.laid = 0; done = told = aided = rated = false; after = 0; seen = 0; note = ''; recorder.begin(false); for (const c of fleet.cars) c.dirt = 0.3; };
   /** Leaves whatever is running: lessons, practice with the race behind it, menus. */
   const clear = (): void => {
     if (held) { held.race.sim.world.free(); held = null; }
@@ -478,7 +484,7 @@ export async function start(canvas: HTMLCanvasElement, ui: HTMLElement, options:
   const learn = (): void => {
     auto = false;
     clear();
-    school = new School({ track, seed: 1, tuning, obstacles, car: look.car });
+    school = new School({ track: ground!.track, seed: 1, tuning, obstacles: ground!.obstacles, car: look.car });
     school.patient = true;
     change(school.race, 0);
     fresh();
